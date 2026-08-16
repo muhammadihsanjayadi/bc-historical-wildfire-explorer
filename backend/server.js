@@ -12,7 +12,11 @@
 //       Confirms that Express and PostgreSQL are working.
 //
 //   GET /api/fires
-//       Provides historical wildfire records through the wildfire router.
+//       Provides historical wildfire records with filtering, sorting and
+//       pagination.
+//
+//   GET /api/fire-zones
+//       Provides the 32 BC fire zones for frontend controls.
 // ============================================================================
 
 
@@ -31,6 +35,7 @@ const pool = require('./db');
 
 // Import API route modules.
 const firesRouter = require('./routes/fires');
+const fireZonesRouter = require('./routes/fire-zones');
 
 
 // ============================================================================
@@ -73,11 +78,11 @@ app.use(express.json());
 // Historical wildfire routes
 // ---------------------------------------------------------------------------
 //
-// The router defined in:
+// Router:
 //
 //   backend/routes/fires.js
 //
-// is mounted at:
+// Mounted at:
 //
 //   /api/fires
 //
@@ -91,6 +96,30 @@ app.use(express.json());
 // ---------------------------------------------------------------------------
 
 app.use('/api/fires', firesRouter);
+
+
+// ---------------------------------------------------------------------------
+// Fire-zone routes
+// ---------------------------------------------------------------------------
+//
+// Router:
+//
+//   backend/routes/fire-zones.js
+//
+// Mounted at:
+//
+//   /api/fire-zones
+//
+// Therefore:
+//
+//   router.get('/')
+//
+// inside fire-zones.js becomes:
+//
+//   GET /api/fire-zones
+// ---------------------------------------------------------------------------
+
+app.use('/api/fire-zones', fireZonesRouter);
 
 
 // ============================================================================
@@ -113,10 +142,12 @@ app.use('/api/fires', firesRouter);
 
 app.get('/api/health', async (req, res) => {
     try {
+
         const result = await pool.query(`
             SELECT
                 current_database() AS database_name,
                 COUNT(*)::integer AS historical_fire_count
+
             FROM app.historical_fires;
         `);
 
@@ -129,6 +160,7 @@ app.get('/api/health', async (req, res) => {
             database: row.database_name,
             historicalFires: row.historical_fire_count
         });
+
     } catch (error) {
 
         // Log the internal error for development diagnostics.
@@ -165,5 +197,10 @@ app.listen(PORT, () => {
 
     console.log(
         `Historical fires: http://localhost:${PORT}/api/fires`
+    );
+
+
+    console.log(
+        `Fire zones: http://localhost:${PORT}/api/fire-zones`
     );
 });
