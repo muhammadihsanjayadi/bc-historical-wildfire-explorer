@@ -23,6 +23,9 @@
 //
 //   GET /api/populated-places/nearest
 //       Finds populated places nearest to supplied coordinates.
+//
+//   GET /api/fire-map
+//       Provides historical wildfire polygons as map-ready GeoJSON.
 // ============================================================================
 
 
@@ -43,6 +46,7 @@ const pool = require('./db');
 const firesRouter = require('./routes/fires');
 const fireZonesRouter = require('./routes/fire-zones');
 const populatedPlacesRouter = require('./routes/populated-places');
+const fireMapRouter = require('./routes/fire-map');
 
 
 // ============================================================================
@@ -162,6 +166,32 @@ app.use('/api/fire-zones', fireZonesRouter);
 app.use('/api/populated-places', populatedPlacesRouter);
 
 
+// ---------------------------------------------------------------------------
+// Wildfire map routes
+// ---------------------------------------------------------------------------
+//
+// Router:
+//
+//   backend/routes/fire-map.js
+//
+// Mounted at:
+//
+//   /api/fire-map
+//
+// Therefore:
+//
+//   router.get('/')
+//
+// inside fire-map.js becomes:
+//
+//   GET /api/fire-map
+//
+// This endpoint returns GeoJSON wildfire polygons for interactive mapping.
+// ---------------------------------------------------------------------------
+
+app.use('/api/fire-map', fireMapRouter);
+
+
 // ============================================================================
 // 4. HEALTH-CHECK ENDPOINT
 // ============================================================================
@@ -252,5 +282,10 @@ app.listen(PORT, () => {
 
     console.log(
         `Nearest places: http://localhost:${PORT}/api/populated-places/nearest`
+    );
+
+
+    console.log(
+        `Wildfire map: http://localhost:${PORT}/api/fire-map`
     );
 });
