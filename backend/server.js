@@ -17,6 +17,12 @@
 //
 //   GET /api/fire-zones
 //       Provides the 32 BC fire zones for frontend controls.
+//
+//   GET /api/populated-places
+//       Provides searchable BC populated places.
+//
+//   GET /api/populated-places/nearest
+//       Finds populated places nearest to supplied coordinates.
 // ============================================================================
 
 
@@ -36,6 +42,7 @@ const pool = require('./db');
 // Import API route modules.
 const firesRouter = require('./routes/fires');
 const fireZonesRouter = require('./routes/fire-zones');
+const populatedPlacesRouter = require('./routes/populated-places');
 
 
 // ============================================================================
@@ -122,6 +129,39 @@ app.use('/api/fires', firesRouter);
 app.use('/api/fire-zones', fireZonesRouter);
 
 
+// ---------------------------------------------------------------------------
+// Populated-place routes
+// ---------------------------------------------------------------------------
+//
+// Router:
+//
+//   backend/routes/populated-places.js
+//
+// Mounted at:
+//
+//   /api/populated-places
+//
+// Therefore:
+//
+//   router.get('/')
+//
+// becomes:
+//
+//   GET /api/populated-places
+//
+//
+// and:
+//
+//   router.get('/nearest')
+//
+// becomes:
+//
+//   GET /api/populated-places/nearest
+// ---------------------------------------------------------------------------
+
+app.use('/api/populated-places', populatedPlacesRouter);
+
+
 // ============================================================================
 // 4. HEALTH-CHECK ENDPOINT
 // ============================================================================
@@ -202,5 +242,15 @@ app.listen(PORT, () => {
 
     console.log(
         `Fire zones: http://localhost:${PORT}/api/fire-zones`
+    );
+
+
+    console.log(
+        `Populated places: http://localhost:${PORT}/api/populated-places`
+    );
+
+
+    console.log(
+        `Nearest places: http://localhost:${PORT}/api/populated-places/nearest`
     );
 });
