@@ -3,16 +3,16 @@
 // Backend API Server
 //
 // Purpose:
-//   Start the Express backend that will eventually provide wildfire,
-//   fire-zone and populated-place data to the React frontend.
+//   Start the Express backend that provides wildfire and related spatial data
+//   from PostgreSQL/PostGIS to the future React frontend.
 //
-// Initial functionality:
+// Current API routes:
+//
 //   GET /api/health
+//       Confirms that Express and PostgreSQL are working.
 //
-// The health endpoint verifies that:
-//   1. Express is running.
-//   2. The backend can communicate with PostgreSQL.
-//   3. The expected wildfire database is available.
+//   GET /api/fires
+//       Provides historical wildfire records through the wildfire router.
 // ============================================================================
 
 
@@ -29,6 +29,10 @@ const cors = require('cors');
 const pool = require('./db');
 
 
+// Import API route modules.
+const firesRouter = require('./routes/fires');
+
+
 // ============================================================================
 // 1. CREATE THE EXPRESS APPLICATION
 // ============================================================================
@@ -37,7 +41,8 @@ const app = express();
 
 
 // Use the port defined in .env.
-// Fall back to 3001 if PORT is not provided.
+//
+// Fall back to port 3001 if PORT is not provided.
 const PORT = Number(process.env.PORT) || 3001;
 
 
@@ -45,10 +50,13 @@ const PORT = Number(process.env.PORT) || 3001;
 // 2. MIDDLEWARE
 // ============================================================================
 
+
 // Enable Cross-Origin Resource Sharing.
 //
-// This will allow the future React frontend, which will run on a different
-// local development port, to request data from this backend.
+// During development, the React frontend and Express backend will run on
+// different local ports.
+//
+// CORS allows the frontend to send requests to this backend.
 app.use(cors());
 
 
@@ -57,18 +65,50 @@ app.use(express.json());
 
 
 // ============================================================================
-// 3. HEALTH-CHECK ENDPOINT
+// 3. API ROUTES
+// ============================================================================
+
+
+// ---------------------------------------------------------------------------
+// Historical wildfire routes
+// ---------------------------------------------------------------------------
+//
+// The router defined in:
+//
+//   backend/routes/fires.js
+//
+// is mounted at:
+//
+//   /api/fires
+//
+// Therefore:
+//
+//   router.get('/')
+//
+// inside fires.js becomes:
+//
+//   GET /api/fires
+// ---------------------------------------------------------------------------
+
+app.use('/api/fires', firesRouter);
+
+
+// ============================================================================
+// 4. HEALTH-CHECK ENDPOINT
 // ============================================================================
 //
 // Request:
 //
 //   GET /api/health
 //
-// This is intentionally simple and read-only.
+// This endpoint performs a lightweight, read-only PostgreSQL query.
 //
-// It performs a lightweight PostgreSQL query so that a successful response
-// proves not only that Express is running, but also that the database
-// connection is functioning.
+// A successful response proves that:
+//
+//   1. Express is running.
+//   2. The PostgreSQL connection pool is working.
+//   3. The backend is connected to the intended database.
+//   4. app.historical_fires is accessible.
 // ============================================================================
 
 app.get('/api/health', async (req, res) => {
@@ -80,7 +120,9 @@ app.get('/api/health', async (req, res) => {
             FROM app.historical_fires;
         `);
 
+
         const row = result.rows[0];
+
 
         res.status(200).json({
             status: 'ok',
@@ -88,8 +130,15 @@ app.get('/api/health', async (req, res) => {
             historicalFires: row.historical_fire_count
         });
     } catch (error) {
-        console.error('Health check failed:', error.message);
 
+        // Log the internal error for development diagnostics.
+        console.error(
+            'Health check failed:',
+            error.message
+        );
+
+
+        // Do not expose internal database information to the client.
         res.status(500).json({
             status: 'error',
             message: 'Database health check failed.'
@@ -99,15 +148,22 @@ app.get('/api/health', async (req, res) => {
 
 
 // ============================================================================
-// 4. START THE SERVER
+// 5. START THE SERVER
 // ============================================================================
 
 app.listen(PORT, () => {
+
     console.log(
         `BC Historical Wildfire Explorer API running on port ${PORT}.`
     );
 
+
     console.log(
         `Health check: http://localhost:${PORT}/api/health`
+    );
+
+
+    console.log(
+        `Historical fires: http://localhost:${PORT}/api/fires`
     );
 });
