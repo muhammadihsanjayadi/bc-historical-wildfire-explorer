@@ -12,107 +12,152 @@ import {
   useMapEvents,
 } from 'react-leaflet';
 
+import L from 'leaflet';
+
 import 'leaflet/dist/leaflet.css';
 
 
 // ============================================================================
-// MAP VIEWPORT WATCHER
-// ============================================================================
-//
-// This component runs inside the Leaflet MapContainer.
-//
-// Its job is to report the geographic area currently visible on the map.
-//
-// Leaflet provides four geographic bounds:
-//
-//   west
-//   south
-//   east
-//   north
-//
-// These values are sent to the backend so PostGIS only returns historical
-// wildfire polygons that intersect the visible portion of the map.
-//
-// The viewport is reported:
-//
-//   1. when the map first loads
-//   2. when the user finishes panning
-//   3. when the user finishes zooming
-//   4. when one of the wildfire filters changes
-//
-// This prevents the browser from downloading the entire historical wildfire
-// dataset for every map interaction.
+// CONSTANTS
 // ============================================================================
 
-function MapViewportWatcher({ onViewportChange }) {
-  const map = useMapEvents({
-    moveend() {
-      const bounds = map.getBounds();
+const INITIAL_MAP_ZOOM = 5;
 
-      onViewportChange({
-        west: bounds.getWest(),
-        south: bounds.getSouth(),
-        east: bounds.getEast(),
-        north: bounds.getNorth(),
-      });
-    },
-  });
+const MIN_POINT_SIZE = 0.01;
+const MAX_POINT_SIZE = 10;
+const DEFAULT_POINT_SIZE = 0.2;
 
 
-  // --------------------------------------------------------------------------
-  // REPORT THE CURRENT VIEWPORT
-  // --------------------------------------------------------------------------
-  //
-  // This runs when the map first loads.
-  //
-  // It also runs whenever onViewportChange changes.
-  //
-  // Because onViewportChange ultimately depends on the wildfire filter state,
-  // changing a filter causes the current map extent to be queried again.
-  // --------------------------------------------------------------------------
+// ============================================================================
+// REUSABLE INTERFACE STYLES
+// ============================================================================
 
-  useEffect(() => {
-    const bounds = map.getBounds();
+const styles = {
+  app: {
+    display: 'flex',
+    width: '100vw',
+    height: '100vh',
+    overflow: 'hidden',
+    fontFamily: 'Arial, sans-serif',
+  },
 
-    onViewportChange({
-      west: bounds.getWest(),
-      south: bounds.getSouth(),
-      east: bounds.getEast(),
-      north: bounds.getNorth(),
-    });
-  }, [map, onViewportChange]);
+  sidebar: {
+    flex: '0 0 270px',
+    width: '270px',
+    height: '100%',
+    boxSizing: 'border-box',
+    overflowY: 'auto',
+    background: 'white',
+    borderRight: '1px solid #d0d0d0',
+    padding: '16px',
+    boxShadow: '2px 0 5px rgba(0, 0, 0, 0.08)',
+  },
+
+  mapWrapper: {
+    flex: '1 1 auto',
+    minWidth: 0,
+    height: '100%',
+  },
+
+  section: {
+    marginBottom: '14px',
+  },
+
+  label: {
+    display: 'block',
+    fontSize: '13px',
+    fontWeight: 'bold',
+    marginBottom: '5px',
+  },
+
+  subLabel: {
+    display: 'block',
+    fontSize: '12px',
+    marginBottom: '4px',
+  },
+
+  field: {
+    width: '100%',
+    boxSizing: 'border-box',
+    padding: '7px',
+    fontSize: '14px',
+  },
+
+  description: {
+    marginTop: '4px',
+    fontSize: '10px',
+    color: '#777',
+    lineHeight: 1.35,
+  },
+};
 
 
-  // This component performs map logic only.
+// ============================================================================
+// NUMBER HELPERS
+// ============================================================================
 
-  return null;
+function clamp(
+  value,
+  minimum,
+  maximum
+) {
+  return Math.max(
+    minimum,
+    Math.min(
+      maximum,
+      value
+    )
+  );
+}
+
+
+function normalizePointSize(value) {
+  const numericValue =
+    Number(value);
+
+  if (
+    !Number.isFinite(
+      numericValue
+    )
+  ) {
+    return null;
+  }
+
+  return (
+    Math.round(
+      clamp(
+        numericValue,
+        MIN_POINT_SIZE,
+        MAX_POINT_SIZE
+      ) *
+      100
+    ) /
+    100
+  );
+}
+
+
+function formatPointSize(value) {
+  const normalized =
+    normalizePointSize(value);
+
+  if (
+    normalized === null
+  ) {
+    return String(
+      DEFAULT_POINT_SIZE
+    );
+  }
+
+  return String(
+    normalized
+  );
 }
 
 
 // ============================================================================
-// POPUP DISPLAY HELPERS
+// POPUP HELPERS
 // ============================================================================
-
-
-// -----------------------------------------------------------------------------
-// ESCAPE HTML
-// -----------------------------------------------------------------------------
-//
-// Leaflet's bindPopup() accepts an HTML string.
-//
-// The wildfire properties currently come from our own PostgreSQL database, but
-// escaping text before inserting it into HTML is still a good defensive habit.
-//
-// This prevents characters such as:
-//
-//   <
-//   >
-//   &
-//   "
-//   '
-//
-// from being interpreted as HTML markup.
-// -----------------------------------------------------------------------------
 
 function escapeHtml(value) {
   return String(value)
@@ -123,22 +168,6 @@ function escapeHtml(value) {
     .replaceAll("'", '&#039;');
 }
 
-
-// -----------------------------------------------------------------------------
-// DISPLAY VALUE
-// -----------------------------------------------------------------------------
-//
-// Historical datasets can contain missing values.
-//
-// Rather than showing:
-//
-//   null
-//   undefined
-//
-// the popup displays:
-//
-//   Not available
-// -----------------------------------------------------------------------------
 
 function displayValue(value) {
   if (
@@ -153,21 +182,6 @@ function displayValue(value) {
 }
 
 
-// -----------------------------------------------------------------------------
-// FORMAT FIRE DATE
-// -----------------------------------------------------------------------------
-//
-// PostgreSQL dates may arrive in the browser as:
-//
-//   2020-07-15
-//
-// or as an ISO-style timestamp:
-//
-//   2020-07-15T00:00:00.000Z
-//
-// For the wildfire popup we only need the calendar date.
-// -----------------------------------------------------------------------------
-
 function formatFireDate(value) {
   if (
     value === null ||
@@ -177,38 +191,25 @@ function formatFireDate(value) {
     return 'Not available';
   }
 
-
   const text =
     String(value);
 
-
   if (
-    /^\d{4}-\d{2}-\d{2}/.test(text)
+    /^\d{4}-\d{2}-\d{2}/.test(
+      text
+    )
   ) {
     return escapeHtml(
-      text.slice(0, 10)
+      text.slice(
+        0,
+        10
+      )
     );
   }
-
 
   return escapeHtml(text);
 }
 
-
-// -----------------------------------------------------------------------------
-// FORMAT FIRE SIZE
-// -----------------------------------------------------------------------------
-//
-// size_ha is numeric.
-//
-// toLocaleString() makes large values easier to read:
-//
-//   25635.6
-//
-// becomes something similar to:
-//
-//   25,635.6 ha
-// -----------------------------------------------------------------------------
 
 function formatFireSize(value) {
   if (
@@ -219,56 +220,175 @@ function formatFireSize(value) {
     return 'Not available';
   }
 
-
   const numericValue =
     Number(value);
 
-
-  if (!Number.isFinite(numericValue)) {
+  if (
+    !Number.isFinite(
+      numericValue
+    )
+  ) {
     return displayValue(value);
   }
-
 
   return `${numericValue.toLocaleString()} ha`;
 }
 
 
 // ============================================================================
-// WILDFIRE POPUP BINDER
+// POINT STYLING
 // ============================================================================
 //
-// React Leaflet's GeoJSON component provides an onEachFeature option.
+// Every matching wildfire remains loaded at every zoom level.
 //
-// Leaflet calls this function once for each wildfire GeoJSON feature.
+// Zoom controls the automatic base radius.
 //
-// We use it to bind an inspection popup directly to every wildfire polygon.
+// Point size is a user-controlled multiplier applied to that radius.
 //
-// IMPORTANT:
-//
-// No additional database request is necessary when the polygon is clicked.
-//
-// /api/fire-map already sends these attributes with each feature:
-//
-//   fire_number
-//   fire_label
-//   fire_year
-//   fire_date
-//   fire_cause
-//   size_ha
-//   fire_centre
-//   primary_fire_zone
-//
-// The popup simply displays those existing attributes.
+// Point size never changes which wildfire records are loaded.
 // ============================================================================
 
-function bindWildfirePopup(feature, layer) {
+function getBasePointRadius(zoom) {
+  if (zoom <= 3) {
+    return 0.45;
+  }
+
+  if (zoom === 4) {
+    return 0.6;
+  }
+
+  if (zoom === 5) {
+    return 0.9;
+  }
+
+  if (zoom === 6) {
+    return 1.25;
+  }
+
+  if (zoom === 7) {
+    return 1.75;
+  }
+
+  if (zoom === 8) {
+    return 2.25;
+  }
+
+  if (zoom === 9) {
+    return 2.75;
+  }
+
+  if (zoom === 10) {
+    return 3.25;
+  }
+
+  if (zoom === 11) {
+    return 3.75;
+  }
+
+  return 4;
+}
+
+
+function getPointStyle(
+  zoom,
+  sizeHa,
+  pointSize
+) {
+  let radius =
+    getBasePointRadius(
+      zoom
+    ) *
+    pointSize;
+
+
+  // Give exceptionally large fires a small visual emphasis at closer zooms.
+
+  const numericSize =
+    Number(sizeHa);
+
+  if (
+    zoom >= 7 &&
+    Number.isFinite(
+      numericSize
+    ) &&
+    numericSize >= 10000
+  ) {
+    radius *= 1.1;
+  }
+
+
+  // Extremely small points do not need an outline.
+
+  const weight =
+    radius < 0.4
+      ? 0
+      : Math.min(
+          1,
+          radius * 0.18
+        );
+
+
+  return {
+    radius,
+    weight,
+  };
+}
+
+
+function createWildfirePoint(
+  feature,
+  latlng,
+  zoom,
+  pointSize
+) {
   const properties =
     feature.properties || {};
 
+  const pointStyle =
+    getPointStyle(
+      zoom,
+      properties.size_ha,
+      pointSize
+    );
 
-  // --------------------------------------------------------------------------
-  // BUILD THE POPUP HTML
-  // --------------------------------------------------------------------------
+  return L.circleMarker(
+    latlng,
+    {
+      radius:
+        pointStyle.radius,
+
+      color:
+        '#b91c1c',
+
+      weight:
+        pointStyle.weight,
+
+      opacity:
+        0.9,
+
+      fillColor:
+        '#ef4444',
+
+      fillOpacity:
+        0.72,
+
+      interactive:
+        true,
+    }
+  );
+}
+
+
+// ============================================================================
+// WILDFIRE POPUP
+// ============================================================================
+
+function bindWildfirePopup(
+  feature,
+  layer
+) {
+  const properties =
+    feature.properties || {};
 
   const popupContent = `
     <div
@@ -325,9 +445,6 @@ function bindWildfirePopup(feature, layer) {
     </div>
   `;
 
-
-  // Attach the popup to this wildfire polygon.
-
   layer.bindPopup(
     popupContent,
     {
@@ -338,60 +455,123 @@ function bindWildfirePopup(feature, layer) {
 
 
 // ============================================================================
-// MAIN APPLICATION
+// MAP ZOOM WATCHER
+// ============================================================================
+
+function MapZoomWatcher({
+  onZoomChange,
+}) {
+  useMapEvents({
+    zoomend(event) {
+      onZoomChange(
+        event.target.getZoom()
+      );
+    },
+  });
+
+  return null;
+}
+
+
+// ============================================================================
+// APPLICATION
 // ============================================================================
 
 function App() {
-  // ==========================================================================
-  // WILDFIRE MAP DATA
-  // ==========================================================================
+  // --------------------------------------------------------------------------
+  // WILDFIRE DATA
+  // --------------------------------------------------------------------------
 
-  // GeoJSON FeatureCollection currently displayed on the map.
-
-  const [wildfires, setWildfires] =
-    useState(null);
-
-
-  // Changing this value forces React Leaflet to rebuild the GeoJSON layer.
-  //
-  // This ensures a fresh API response completely replaces the old wildfire
-  // layer.
+  const [
+    wildfires,
+    setWildfires,
+  ] = useState(null);
 
   const [
     geoJsonVersion,
     setGeoJsonVersion,
   ] = useState(0);
 
+  const [
+    isLoading,
+    setIsLoading,
+  ] = useState(false);
 
-  // Stores a visible wildfire API error.
+  const [
+    error,
+    setError,
+  ] = useState(null);
 
-  const [error, setError] =
-    useState(null);
+
+  // --------------------------------------------------------------------------
+  // MAP DISPLAY
+  // --------------------------------------------------------------------------
+
+  const [
+    mapZoom,
+    setMapZoom,
+  ] = useState(
+    INITIAL_MAP_ZOOM
+  );
+
+  const [
+    pointSize,
+    setPointSize,
+  ] = useState(
+    DEFAULT_POINT_SIZE
+  );
+
+  const [
+    pointSizeInput,
+    setPointSizeInput,
+  ] = useState(
+    String(
+      DEFAULT_POINT_SIZE
+    )
+  );
+
+  const wildfireLayerRef =
+    useRef(null);
 
 
-  // ==========================================================================
+  // --------------------------------------------------------------------------
+  // FILTERS
+  // --------------------------------------------------------------------------
+
+  const [
+    cause,
+    setCause,
+  ] = useState('');
+
+  const [
+    minYear,
+    setMinYear,
+  ] = useState('');
+
+  const [
+    maxYear,
+    setMaxYear,
+  ] = useState('');
+
+  const [
+    minSize,
+    setMinSize,
+  ] = useState('');
+
+  const [
+    fireZone,
+    setFireZone,
+  ] = useState('');
+
+
+  // --------------------------------------------------------------------------
   // FIRE-ZONE REFERENCE DATA
-  // ==========================================================================
-
-  // /api/fire-zones returns the 32 BC fire zones.
-  //
-  // Each record contains:
-  //
-  //   id
-  //   zone_id
-  //   fire_centre
-  //   fire_zone
-  //   headquarters
-  //
-  // These records populate the Fire zone dropdown.
+  // --------------------------------------------------------------------------
 
   const [
     fireZones,
     setFireZones,
   ] = useState([]);
-
-
-  // Separate error state for loading dropdown reference data.
 
   const [
     fireZonesError,
@@ -399,92 +579,16 @@ function App() {
   ] = useState(null);
 
 
-  // ==========================================================================
-  // WILDFIRE FILTERS
-  // ==========================================================================
-
-
   // --------------------------------------------------------------------------
-  // CAUSE FILTER
+  // ACTIVE WILDFIRE REQUEST
   // --------------------------------------------------------------------------
-  //
-  // Empty string means no cause restriction.
-
-  const [cause, setCause] =
-    useState('');
-
-
-  // --------------------------------------------------------------------------
-  // MINIMUM YEAR FILTER
-  // --------------------------------------------------------------------------
-  //
-  // Empty string means no lower year restriction.
-
-  const [minYear, setMinYear] =
-    useState('');
-
-
-  // --------------------------------------------------------------------------
-  // MAXIMUM YEAR FILTER
-  // --------------------------------------------------------------------------
-  //
-  // Empty string means no upper year restriction.
-
-  const [maxYear, setMaxYear] =
-    useState('');
-
-
-  // --------------------------------------------------------------------------
-  // MINIMUM FIRE SIZE FILTER
-  // --------------------------------------------------------------------------
-  //
-  // Empty string means no minimum fire-size restriction.
-
-  const [minSize, setMinSize] =
-    useState('');
-
-
-  // --------------------------------------------------------------------------
-  // FIRE-ZONE FILTER
-  // --------------------------------------------------------------------------
-  //
-  // IMPORTANT:
-  //
-  // The backend does not expect the numeric zone_id.
-  //
-  // backend/routes/fire-map.js applies:
-  //
-  //   primary_zone.fire_zone = <parameter>
-  //
-  // Therefore this value contains the textual fire-zone name.
-  //
-  // Example:
-  //
-  //   Boundary Fire Zone
-  //
-  // Empty string means all fire zones.
-
-  const [fireZone, setFireZone] =
-    useState('');
-
-
-  // ==========================================================================
-  // NETWORK REQUEST TRACKING
-  // ==========================================================================
-
-  // Stores the AbortController for the active wildfire request.
-  //
-  // If another map or filter request begins before the previous request
-  // finishes, the previous request is cancelled.
-  //
-  // This prevents an older request from overwriting a newer map state.
 
   const requestControllerRef =
     useRef(null);
 
 
   // ==========================================================================
-  // LOAD FIRE-ZONE REFERENCE DATA
+  // LOAD FIRE ZONES
   // ==========================================================================
 
   useEffect(() => {
@@ -496,9 +600,6 @@ function App() {
       try {
         setFireZonesError(null);
 
-
-        // Vite proxies /api requests to the Express backend on port 3001.
-
         const response =
           await fetch(
             '/api/fire-zones',
@@ -508,35 +609,27 @@ function App() {
             }
           );
 
-
         if (!response.ok) {
           throw new Error(
             `Fire-zone request failed with status ${response.status}.`
           );
         }
 
-
         const data =
           await response.json();
 
-
-        // Expected API structure:
-        //
-        // {
-        //   total: 32,
-        //   fireZones: [...]
-        // }
-
-        if (!controller.signal.aborted) {
+        if (
+          !controller.signal.aborted
+        ) {
           setFireZones(
-            Array.isArray(data.fireZones)
+            Array.isArray(
+              data.fireZones
+            )
               ? data.fireZones
               : []
           );
         }
       } catch (requestError) {
-        // Ignore deliberate cancellation.
-
         if (
           requestError.name ===
           'AbortError'
@@ -544,12 +637,10 @@ function App() {
           return;
         }
 
-
         console.error(
           'Failed to load fire zones:',
           requestError
         );
-
 
         setFireZonesError(
           requestError.message
@@ -561,8 +652,6 @@ function App() {
     loadFireZones();
 
 
-    // Cancel the request if App unmounts before the request finishes.
-
     return () => {
       controller.abort();
     };
@@ -570,44 +659,23 @@ function App() {
 
 
   // ==========================================================================
-  // LOAD WILDFIRES FOR THE CURRENT VIEWPORT
+  // LOAD WILDFIRE POINTS
   // ==========================================================================
 
-  const loadWildfiresForViewport =
+  const loadWildfirePoints =
     useCallback(
-      async (viewport) => {
-        // --------------------------------------------------------------------
-        // PREVENT REQUESTS FOR PARTIALLY TYPED YEARS
-        // --------------------------------------------------------------------
-        //
-        // HTML inputs update after every keystroke.
-        //
-        // Typing:
-        //
-        //   2022
-        //
-        // temporarily produces:
-        //
-        //   2
-        //   20
-        //   202
-        //   2022
-        //
-        // The backend correctly rejects incomplete years.
-        //
-        // We therefore wait until a populated year contains exactly four
-        // digits.
-        // --------------------------------------------------------------------
-
+      async () => {
         const minYearIsIncomplete =
           minYear !== '' &&
-          !/^\d{4}$/.test(minYear);
-
+          !/^\d{4}$/.test(
+            minYear
+          );
 
         const maxYearIsIncomplete =
           maxYear !== '' &&
-          !/^\d{4}$/.test(maxYear);
-
+          !/^\d{4}$/.test(
+            maxYear
+          );
 
         if (
           minYearIsIncomplete ||
@@ -617,72 +685,22 @@ function App() {
         }
 
 
-        // --------------------------------------------------------------------
-        // CANCEL THE PREVIOUS WILDFIRE REQUEST
-        // --------------------------------------------------------------------
-
         if (
           requestControllerRef.current
         ) {
           requestControllerRef.current.abort();
         }
 
-
         const controller =
           new AbortController();
-
 
         requestControllerRef.current =
           controller;
 
 
-        // --------------------------------------------------------------------
-        // BUILD THE API QUERY
-        // --------------------------------------------------------------------
-        //
-        // Every request contains the current Leaflet viewport.
-        //
-        // Optional filters are only added when they contain a value.
-        //
-        // Example:
-        //
-        // /api/fire-map
-        //   ?west=-121
-        //   &south=49
-        //   &east=-119
-        //   &north=51
-        //   &cause=Lightning
-        //   &minYear=2000
-        //   &maxYear=2022
-        //   &minSize=100
-        //   &fireZone=Boundary%20Fire%20Zone
-        //   &limit=1000
-        // --------------------------------------------------------------------
-
         const parameters =
-          new URLSearchParams({
-            west:
-              String(viewport.west),
+          new URLSearchParams();
 
-            south:
-              String(viewport.south),
-
-            east:
-              String(viewport.east),
-
-            north:
-              String(viewport.north),
-
-            // Interactive map response safety limit.
-
-            limit:
-              '1000',
-          });
-
-
-        // --------------------------------------------------------------------
-        // CAUSE PARAMETER
-        // --------------------------------------------------------------------
 
         if (cause) {
           parameters.set(
@@ -691,22 +709,12 @@ function App() {
           );
         }
 
-
-        // --------------------------------------------------------------------
-        // MINIMUM YEAR PARAMETER
-        // --------------------------------------------------------------------
-
         if (minYear) {
           parameters.set(
             'minYear',
             minYear
           );
         }
-
-
-        // --------------------------------------------------------------------
-        // MAXIMUM YEAR PARAMETER
-        // --------------------------------------------------------------------
 
         if (maxYear) {
           parameters.set(
@@ -715,32 +723,14 @@ function App() {
           );
         }
 
-
-        // --------------------------------------------------------------------
-        // MINIMUM FIRE SIZE PARAMETER
-        // --------------------------------------------------------------------
-        //
-        // We compare against an empty string rather than simply using:
-        //
-        //   if (minSize)
-        //
-        // because zero is a valid non-negative threshold.
-
-        if (minSize !== '') {
+        if (
+          minSize !== ''
+        ) {
           parameters.set(
             'minSize',
             minSize
           );
         }
-
-
-        // --------------------------------------------------------------------
-        // FIRE-ZONE PARAMETER
-        // --------------------------------------------------------------------
-        //
-        // This sends the textual fire-zone name.
-        //
-        // URLSearchParams automatically handles URL encoding.
 
         if (fireZone) {
           parameters.set(
@@ -750,68 +740,51 @@ function App() {
         }
 
 
+        const queryString =
+          parameters.toString();
+
+        const requestUrl =
+          queryString
+            ? `/api/fire-points?${queryString}`
+            : '/api/fire-points';
+
+
         try {
           setError(null);
-
-
-          // ------------------------------------------------------------------
-          // REQUEST FILTERED WILDFIRE GEOJSON
-          // ------------------------------------------------------------------
+          setIsLoading(true);
 
           const response =
             await fetch(
-              `/api/fire-map?${parameters.toString()}`,
+              requestUrl,
               {
                 signal:
                   controller.signal,
               }
             );
 
-
           if (!response.ok) {
             throw new Error(
-              `Wildfire request failed with status ${response.status}.`
+              `Wildfire point request failed with status ${response.status}.`
             );
           }
-
 
           const data =
             await response.json();
 
-
-          // ------------------------------------------------------------------
-          // UPDATE THE MAP
-          // ------------------------------------------------------------------
-
           if (
             !controller.signal.aborted
           ) {
-            setWildfires(data);
-
-
-            // Force React Leaflet to rebuild the GeoJSON layer.
+            setWildfires(
+              data
+            );
 
             setGeoJsonVersion(
               (currentVersion) =>
                 currentVersion + 1
             );
 
-
-            // ----------------------------------------------------------------
-            // DEVELOPMENT OUTPUT
-            // ----------------------------------------------------------------
-            //
-            // Keep this visible while the application is under development.
-            //
-            // It lets us verify:
-            //
-            //   matched count
-            //   returned count
-            //   truncation
-            //   filters received by Express
-
             console.log(
-              'Wildfire viewport response:',
+              'Wildfire point response:',
               {
                 matched:
                   data.matched,
@@ -828,10 +801,6 @@ function App() {
             );
           }
         } catch (requestError) {
-          // ------------------------------------------------------------------
-          // IGNORE INTENTIONAL REQUEST CANCELLATION
-          // ------------------------------------------------------------------
-
           if (
             requestError.name ===
             'AbortError'
@@ -839,26 +808,26 @@ function App() {
             return;
           }
 
-
           console.error(
-            'Failed to load wildfire map data:',
+            'Failed to load wildfire point data:',
             requestError
           );
-
 
           setError(
             requestError.message
           );
+        } finally {
+          if (
+            requestControllerRef.current ===
+              controller &&
+            !controller.signal.aborted
+          ) {
+            setIsLoading(
+              false
+            );
+          }
         }
       },
-
-
-      // A change to any filter creates a new version of this callback.
-      //
-      // MapViewportWatcher receives the new callback and reports the current
-      // map bounds again.
-      //
-      // The wildfire layer therefore refreshes automatically.
 
       [
         cause,
@@ -870,160 +839,360 @@ function App() {
     );
 
 
+  useEffect(() => {
+    loadWildfirePoints();
+
+    return () => {
+      if (
+        requestControllerRef.current
+      ) {
+        requestControllerRef.current.abort();
+      }
+    };
+  }, [
+    loadWildfirePoints,
+  ]);
+
+
   // ==========================================================================
-  // MAP VIEWPORT CHANGE HANDLER
+  // UPDATE EXISTING POINT SYMBOLS
   // ==========================================================================
 
-  const handleViewportChange =
+  const updatePointStyles =
     useCallback(
-      (viewport) => {
-        console.log(
-          'Map viewport changed:',
-          viewport
-        );
+      (
+        zoom,
+        multiplier
+      ) => {
+        const geoJsonLayer =
+          wildfireLayerRef.current;
 
+        if (!geoJsonLayer) {
+          return;
+        }
 
-        loadWildfiresForViewport(
-          viewport
+        geoJsonLayer.eachLayer(
+          (layer) => {
+            if (
+              typeof layer.setRadius !==
+              'function'
+            ) {
+              return;
+            }
+
+            const properties =
+              layer.feature?.properties ||
+              {};
+
+            const pointStyle =
+              getPointStyle(
+                zoom,
+                properties.size_ha,
+                multiplier
+              );
+
+            layer.setRadius(
+              pointStyle.radius
+            );
+
+            layer.setStyle({
+              weight:
+                pointStyle.weight,
+            });
+          }
         );
       },
-
-      [loadWildfiresForViewport]
+      []
     );
 
 
   // ==========================================================================
-  // APPLICATION INTERFACE
+  // POINT-SIZE INPUT
+  // ==========================================================================
+  //
+  // The native number input provides:
+  //
+  //   up arrow
+  //   down arrow
+  //   continuous change while an arrow is held
+  //
+  // Valid values are 0.01 through 10.
+  //
+  // Manual values are rounded to the nearest hundredth when committed.
+  // ==========================================================================
+
+  const applyPointSize =
+    useCallback(
+      (rawValue) => {
+        const normalizedValue =
+          normalizePointSize(
+            rawValue
+          );
+
+        if (
+          normalizedValue === null
+        ) {
+          setPointSizeInput(
+            formatPointSize(
+              pointSize
+            )
+          );
+
+          return;
+        }
+
+        setPointSize(
+          normalizedValue
+        );
+
+        setPointSizeInput(
+          formatPointSize(
+            normalizedValue
+          )
+        );
+
+        updatePointStyles(
+          mapZoom,
+          normalizedValue
+        );
+      },
+      [
+        mapZoom,
+        pointSize,
+        updatePointStyles,
+      ]
+    );
+
+
+  const handlePointSizeChange =
+    useCallback(
+      (event) => {
+        const rawValue =
+          event.target.value;
+
+        setPointSizeInput(
+          rawValue
+        );
+
+
+        // Empty input is allowed while the user is typing.
+
+        if (
+          rawValue === ''
+        ) {
+          return;
+        }
+
+
+        const numericValue =
+          Number(rawValue);
+
+
+        // Apply immediately while the browser's up/down control is being used.
+        //
+        // This is what allows continuous map resizing while an arrow is held.
+
+        if (
+          Number.isFinite(
+            numericValue
+          ) &&
+          numericValue >=
+            MIN_POINT_SIZE &&
+          numericValue <=
+            MAX_POINT_SIZE
+        ) {
+          setPointSize(
+            numericValue
+          );
+
+          updatePointStyles(
+            mapZoom,
+            numericValue
+          );
+        }
+      },
+      [
+        mapZoom,
+        updatePointStyles,
+      ]
+    );
+
+
+  // ==========================================================================
+  // MAP ZOOM
+  // ==========================================================================
+
+  const handleZoomChange =
+    useCallback(
+      (zoom) => {
+        setMapZoom(
+          zoom
+        );
+
+        updatePointStyles(
+          zoom,
+          pointSize
+        );
+      },
+      [
+        pointSize,
+        updatePointStyles,
+      ]
+    );
+
+
+  // ==========================================================================
+  // DISPLAY COUNT
+  // ==========================================================================
+
+  const displayedFireCount =
+    wildfires &&
+    Number.isFinite(
+      Number(
+        wildfires.returned
+      )
+    )
+      ? Number(
+          wildfires.returned
+        ).toLocaleString()
+      : null;
+
+
+  // ==========================================================================
+  // INTERFACE
+  // ==========================================================================
+  //
+  // The sidebar and map are separate physical areas.
+  //
+  // Because the sidebar is not overlaid on the Leaflet map, interacting with
+  // any control cannot accidentally drag or zoom the map underneath it.
   // ==========================================================================
 
   return (
-    <MapContainer
-      // Approximate geographic centre of British Columbia.
-
-      center={[
-        53.7,
-        -127.6,
-      ]}
-
-
-      // Province-scale initial view.
-
-      zoom={5}
-
-
-      // Fill the browser viewport.
-
-      style={{
-        height:
-          '100vh',
-
-        width:
-          '100%',
-      }}
+    <div
+      style={
+        styles.app
+      }
     >
       {/* ================================================================== */}
-      {/* BASEMAP                                                            */}
+      {/* LEFT CONTROL PANEL                                                 */}
       {/* ================================================================== */}
 
-      <TileLayer
-        attribution="&copy; OpenStreetMap contributors"
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-      />
-
-
-      {/* ================================================================== */}
-      {/* VIEWPORT WATCHER                                                   */}
-      {/* ================================================================== */}
-
-      <MapViewportWatcher
-        onViewportChange={
-          handleViewportChange
+      <aside
+        style={
+          styles.sidebar
         }
-      />
-
-
-      {/* ================================================================== */}
-      {/* WILDFIRE FILTER PANEL                                              */}
-      {/* ================================================================== */}
-
-      <div
-        style={{
-          position:
-            'absolute',
-
-          top:
-            '12px',
-
-          right:
-            '12px',
-
-          zIndex:
-            1000,
-
-          width:
-            '240px',
-
-          background:
-            'white',
-
-          padding:
-            '14px',
-
-          borderRadius:
-            '6px',
-
-          boxShadow:
-            '0 1px 5px rgba(0, 0, 0, 0.35)',
-
-          fontFamily:
-            'Arial, sans-serif',
-        }}
       >
-        {/* ---------------------------------------------------------------- */}
-        {/* FILTER PANEL TITLE                                               */}
-        {/* ---------------------------------------------------------------- */}
-
         <div
           style={{
-            fontSize:
-              '16px',
-
-            fontWeight:
-              'bold',
-
-            marginBottom:
-              '14px',
+            fontSize: '16px',
+            fontWeight: 'bold',
+            marginBottom: '5px',
           }}
         >
           Wildfire Filters
         </div>
 
 
+        <div
+          style={{
+            fontSize: '11px',
+            color: '#555',
+            marginBottom: '16px',
+          }}
+        >
+          {
+            isLoading
+              ? 'Loading statewide wildfire record...'
+              : displayedFireCount
+                ? `${displayedFireCount} fires displayed`
+                : 'Statewide wildfire overview'
+          }
+        </div>
+
+
         {/* ---------------------------------------------------------------- */}
-        {/* CAUSE FILTER                                                     */}
+        {/* POINT SIZE                                                       */}
         {/* ---------------------------------------------------------------- */}
 
         <div
-          style={{
-            marginBottom:
-              '14px',
-          }}
+          style={
+            styles.section
+          }
+        >
+          <label
+            htmlFor="point-size-input"
+            style={
+              styles.label
+            }
+          >
+            Point size
+          </label>
+
+
+          <input
+            id="point-size-input"
+            type="number"
+            min={
+              MIN_POINT_SIZE
+            }
+            max={
+              MAX_POINT_SIZE
+            }
+            step="0.01"
+            value={
+              pointSizeInput
+            }
+            onChange={
+              handlePointSizeChange
+            }
+            onBlur={(event) => {
+              applyPointSize(
+                event.currentTarget.value
+              );
+            }}
+            onKeyDown={(event) => {
+              if (
+                event.key ===
+                'Enter'
+              ) {
+                applyPointSize(
+                  event.currentTarget.value
+                );
+
+                event.currentTarget.blur();
+              }
+            }}
+            style={
+              styles.field
+            }
+          />
+
+
+          <div
+            style={
+              styles.description
+            }
+          >
+            Enter a value from 0.01 to 10. Values are rounded to the nearest hundredth.
+          </div>
+        </div>
+
+
+        {/* ---------------------------------------------------------------- */}
+        {/* CAUSE                                                            */}
+        {/* ---------------------------------------------------------------- */}
+
+        <div
+          style={
+            styles.section
+          }
         >
           <label
             htmlFor="cause-filter"
-            style={{
-              display:
-                'block',
-
-              fontSize:
-                '13px',
-
-              fontWeight:
-                'bold',
-
-              marginBottom:
-                '5px',
-            }}
+            style={
+              styles.label
+            }
           >
             Cause
           </label>
@@ -1031,22 +1200,17 @@ function App() {
 
           <select
             id="cause-filter"
-            value={cause}
+            value={
+              cause
+            }
             onChange={(event) => {
               setCause(
                 event.target.value
               );
             }}
-            style={{
-              width:
-                '100%',
-
-              padding:
-                '7px',
-
-              fontSize:
-                '14px',
-            }}
+            style={
+              styles.field
+            }
           >
             <option value="">
               All causes
@@ -1068,29 +1232,18 @@ function App() {
 
 
         {/* ---------------------------------------------------------------- */}
-        {/* YEAR RANGE FILTER                                                */}
+        {/* FIRE YEAR                                                        */}
         {/* ---------------------------------------------------------------- */}
 
         <div
-          style={{
-            marginBottom:
-              '14px',
-          }}
+          style={
+            styles.section
+          }
         >
           <div
-            style={{
-              display:
-                'block',
-
-              fontSize:
-                '13px',
-
-              fontWeight:
-                'bold',
-
-              marginBottom:
-                '5px',
-            }}
+            style={
+              styles.label
+            }
           >
             Fire year
           </div>
@@ -1098,35 +1251,20 @@ function App() {
 
           <div
             style={{
-              display:
-                'flex',
-
-              gap:
-                '8px',
+              display: 'flex',
+              gap: '8px',
             }}
           >
-            {/* ------------------------------------------------------------ */}
-            {/* MINIMUM / FROM YEAR                                          */}
-            {/* ------------------------------------------------------------ */}
-
             <div
               style={{
-                flex:
-                  1,
+                flex: 1,
               }}
             >
               <label
                 htmlFor="min-year-filter"
-                style={{
-                  display:
-                    'block',
-
-                  fontSize:
-                    '12px',
-
-                  marginBottom:
-                    '4px',
-                }}
+                style={
+                  styles.subLabel
+                }
               >
                 From
               </label>
@@ -1138,48 +1276,31 @@ function App() {
                 min="1917"
                 max="2022"
                 placeholder="1917"
-                value={minYear}
+                value={
+                  minYear
+                }
                 onChange={(event) => {
                   setMinYear(
                     event.target.value
                   );
                 }}
-                style={{
-                  width:
-                    '100%',
-
-                  padding:
-                    '7px',
-
-                  fontSize:
-                    '14px',
-                }}
+                style={
+                  styles.field
+                }
               />
             </div>
 
 
-            {/* ------------------------------------------------------------ */}
-            {/* MAXIMUM / TO YEAR                                            */}
-            {/* ------------------------------------------------------------ */}
-
             <div
               style={{
-                flex:
-                  1,
+                flex: 1,
               }}
             >
               <label
                 htmlFor="max-year-filter"
-                style={{
-                  display:
-                    'block',
-
-                  fontSize:
-                    '12px',
-
-                  marginBottom:
-                    '4px',
-                }}
+                style={
+                  styles.subLabel
+                }
               >
                 To
               </label>
@@ -1191,22 +1312,17 @@ function App() {
                 min="1917"
                 max="2022"
                 placeholder="2022"
-                value={maxYear}
+                value={
+                  maxYear
+                }
                 onChange={(event) => {
                   setMaxYear(
                     event.target.value
                   );
                 }}
-                style={{
-                  width:
-                    '100%',
-
-                  padding:
-                    '7px',
-
-                  fontSize:
-                    '14px',
-                }}
+                style={
+                  styles.field
+                }
               />
             </div>
           </div>
@@ -1214,30 +1330,19 @@ function App() {
 
 
         {/* ---------------------------------------------------------------- */}
-        {/* MINIMUM FIRE SIZE FILTER                                         */}
+        {/* MINIMUM FIRE SIZE                                                */}
         {/* ---------------------------------------------------------------- */}
 
         <div
-          style={{
-            marginBottom:
-              '14px',
-          }}
+          style={
+            styles.section
+          }
         >
           <label
             htmlFor="min-size-filter"
-            style={{
-              display:
-                'block',
-
-              fontSize:
-                '13px',
-
-              fontWeight:
-                'bold',
-
-              marginBottom:
-                '5px',
-            }}
+            style={
+              styles.label
+            }
           >
             Minimum size (ha)
           </label>
@@ -1249,46 +1354,31 @@ function App() {
             min="0"
             step="any"
             placeholder="No minimum"
-            value={minSize}
+            value={
+              minSize
+            }
             onChange={(event) => {
               setMinSize(
                 event.target.value
               );
             }}
-            style={{
-              width:
-                '100%',
-
-              padding:
-                '7px',
-
-              fontSize:
-                '14px',
-            }}
+            style={
+              styles.field
+            }
           />
         </div>
 
 
         {/* ---------------------------------------------------------------- */}
-        {/* FIRE-ZONE FILTER                                                 */}
+        {/* FIRE ZONE                                                        */}
         {/* ---------------------------------------------------------------- */}
 
         <div>
           <label
             htmlFor="fire-zone-filter"
-            style={{
-              display:
-                'block',
-
-              fontSize:
-                '13px',
-
-              fontWeight:
-                'bold',
-
-              marginBottom:
-                '5px',
-            }}
+            style={
+              styles.label
+            }
           >
             Fire zone
           </label>
@@ -1296,22 +1386,17 @@ function App() {
 
           <select
             id="fire-zone-filter"
-            value={fireZone}
+            value={
+              fireZone
+            }
             onChange={(event) => {
               setFireZone(
                 event.target.value
               );
             }}
-            style={{
-              width:
-                '100%',
-
-              padding:
-                '7px',
-
-              fontSize:
-                '14px',
-            }}
+            style={
+              styles.field
+            }
           >
             <option value="">
               All fire zones
@@ -1321,8 +1406,12 @@ function App() {
             {fireZones.map(
               (zone) => (
                 <option
-                  key={zone.id}
-                  value={zone.fire_zone}
+                  key={
+                    zone.id
+                  }
+                  value={
+                    zone.fire_zone
+                  }
                 >
                   {zone.fire_zone}
                   {' — '}
@@ -1333,128 +1422,114 @@ function App() {
           </select>
 
 
-          {/* -------------------------------------------------------------- */}
-          {/* FIRE-ZONE REFERENCE-DATA ERROR                                 */}
-          {/* -------------------------------------------------------------- */}
-
           {fireZonesError && (
             <div
               style={{
-                marginTop:
-                  '5px',
-
-                fontSize:
-                  '11px',
-
-                color:
-                  '#b91c1c',
+                marginTop: '5px',
+                fontSize: '11px',
+                color: '#b91c1c',
               }}
             >
               Unable to load fire zones.
             </div>
           )}
         </div>
-      </div>
+      </aside>
 
 
       {/* ================================================================== */}
-      {/* HISTORICAL WILDFIRE POLYGONS                                       */}
+      {/* MAP                                                                */}
       {/* ================================================================== */}
 
-      {wildfires && (
-        <GeoJSON
-          // Rebuild the Leaflet layer whenever new GeoJSON arrives.
+      <div
+        style={
+          styles.mapWrapper
+        }
+      >
+        <MapContainer
+          center={[
+            53.7,
+            -127.6,
+          ]}
 
-          key={geoJsonVersion}
-
-
-          // FeatureCollection returned by /api/fire-map.
-
-          data={wildfires}
-
-
-          // ----------------------------------------------------------------
-          // WILDFIRE INSPECTION
-          // ----------------------------------------------------------------
-          //
-          // Leaflet calls bindWildfirePopup once for every feature.
-          //
-          // Each wildfire polygon therefore becomes clickable.
-
-          onEachFeature={
-            bindWildfirePopup
+          zoom={
+            INITIAL_MAP_ZOOM
           }
 
-
-          // ----------------------------------------------------------------
-          // WILDFIRE SYMBOLOGY
-          // ----------------------------------------------------------------
-          //
-          // This remains our temporary common wildfire style.
-          //
-          // Later we can introduce styling based on:
-          //
-          //   fire cause
-          //   fire year
-          //   selected wildfire
-          //   interaction state
+          preferCanvas={
+            true
+          }
 
           style={{
-            color:
-              '#b91c1c',
-
-            weight:
-              1,
-
-            fillColor:
-              '#ef4444',
-
-            fillOpacity:
-              0.35,
-          }}
-        />
-      )}
-
-
-      {/* ================================================================== */}
-      {/* WILDFIRE API ERROR MESSAGE                                         */}
-      {/* ================================================================== */}
-
-      {error && (
-        <div
-          style={{
-            position:
-              'absolute',
-
-            top:
-              '10px',
-
-            left:
-              '50px',
-
-            zIndex:
-              1000,
-
-            background:
-              'white',
-
-            padding:
-              '8px 12px',
-
-            borderRadius:
-              '4px',
-
-            boxShadow:
-              '0 1px 5px rgba(0, 0, 0, 0.25)',
-
-            fontFamily:
-              'Arial, sans-serif',
+            width: '100%',
+            height: '100%',
           }}
         >
-          Failed to load wildfire data: {error}
-        </div>
-      )}
-    </MapContainer>
+          <TileLayer
+            attribution="&copy; OpenStreetMap contributors"
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          />
+
+
+          <MapZoomWatcher
+            onZoomChange={
+              handleZoomChange
+            }
+          />
+
+
+          {wildfires && (
+            <GeoJSON
+              ref={
+                wildfireLayerRef
+              }
+
+              key={
+                geoJsonVersion
+              }
+
+              data={
+                wildfires
+              }
+
+              pointToLayer={(
+                feature,
+                latlng
+              ) =>
+                createWildfirePoint(
+                  feature,
+                  latlng,
+                  mapZoom,
+                  pointSize
+                )
+              }
+
+              onEachFeature={
+                bindWildfirePopup
+              }
+            />
+          )}
+
+
+          {error && (
+            <div
+              style={{
+                position: 'absolute',
+                top: '10px',
+                left: '50px',
+                zIndex: 1000,
+                background: 'white',
+                padding: '8px 12px',
+                borderRadius: '4px',
+                boxShadow: '0 1px 5px rgba(0, 0, 0, 0.25)',
+              }}
+            >
+              Failed to load wildfire data: {error}
+            </div>
+          )}
+        </MapContainer>
+      </div>
+    </div>
   );
 }
 
