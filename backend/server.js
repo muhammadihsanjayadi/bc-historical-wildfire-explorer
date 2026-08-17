@@ -4,7 +4,7 @@
 //
 // Purpose:
 //   Start the Express backend that provides wildfire and related spatial data
-//   from PostgreSQL/PostGIS to the future React frontend.
+//   from PostgreSQL/PostGIS to the React frontend.
 //
 // Current API routes:
 //
@@ -26,6 +26,10 @@
 //
 //   GET /api/fire-map
 //       Provides historical wildfire polygons as map-ready GeoJSON.
+//
+//   GET /api/fire-points
+//       Provides the complete matching historical wildfire record as
+//       lightweight representative point GeoJSON.
 // ============================================================================
 
 
@@ -47,6 +51,7 @@ const firesRouter = require('./routes/fires');
 const fireZonesRouter = require('./routes/fire-zones');
 const populatedPlacesRouter = require('./routes/populated-places');
 const fireMapRouter = require('./routes/fire-map');
+const firePointsRouter = require('./routes/fire-points');
 
 
 // ============================================================================
@@ -167,7 +172,7 @@ app.use('/api/populated-places', populatedPlacesRouter);
 
 
 // ---------------------------------------------------------------------------
-// Wildfire map routes
+// Wildfire polygon map routes
 // ---------------------------------------------------------------------------
 //
 // Router:
@@ -186,10 +191,45 @@ app.use('/api/populated-places', populatedPlacesRouter);
 //
 //   GET /api/fire-map
 //
-// This endpoint returns GeoJSON wildfire polygons for interactive mapping.
+// This endpoint returns actual wildfire polygon geometry.
+//
+// It is viewport-aware and designed for detailed spatial inspection.
 // ---------------------------------------------------------------------------
 
 app.use('/api/fire-map', fireMapRouter);
+
+
+// ---------------------------------------------------------------------------
+// Wildfire point overview routes
+// ---------------------------------------------------------------------------
+//
+// Router:
+//
+//   backend/routes/fire-points.js
+//
+// Mounted at:
+//
+//   /api/fire-points
+//
+// Therefore:
+//
+//   router.get('/')
+//
+// inside fire-points.js becomes:
+//
+//   GET /api/fire-points
+//
+// This endpoint returns one lightweight representative point for every
+// historical wildfire matching the active filters.
+//
+// Unlike /api/fire-map, this endpoint does not depend on the current map
+// viewport.
+//
+// That allows the frontend to display a complete statewide historical
+// overview without fires appearing or disappearing as the user zooms.
+// ---------------------------------------------------------------------------
+
+app.use('/api/fire-points', firePointsRouter);
 
 
 // ============================================================================
@@ -287,5 +327,10 @@ app.listen(PORT, () => {
 
     console.log(
         `Wildfire map: http://localhost:${PORT}/api/fire-map`
+    );
+
+
+    console.log(
+        `Wildfire points: http://localhost:${PORT}/api/fire-points`
     );
 });
