@@ -19,26 +19,27 @@ import 'leaflet/dist/leaflet.css';
 // MAP VIEWPORT WATCHER
 // ============================================================================
 //
-// This component lives inside MapContainer.
+// This component runs inside the Leaflet MapContainer.
 //
-// Its job is to determine the geographic extent currently visible to the
-// user and report that extent back to the main application.
+// It reports the geographic bounds currently visible to the user:
 //
-// The API accepts the viewport as four EPSG:4326 coordinates:
+//   west
+//   south
+//   east
+//   north
 //
-//   west  = minimum longitude
-//   south = minimum latitude
-//   east  = maximum longitude
-//   north = maximum latitude
+// These coordinates are sent to our /api/fire-map endpoint so PostGIS only
+// returns wildfire polygons that intersect the visible map extent.
 //
-// Bounds are reported:
+// The bounds are reported:
 //
-//   1. when the map first loads
-//   2. after the user finishes panning
-//   3. after the user finishes zooming
+//   1. when the map initially loads
+//   2. whenever the user finishes panning
+//   3. whenever the user finishes zooming
+//   4. whenever a wildfire filter changes
 //
-// This allows PostGIS to return only wildfire polygons that intersect the
-// area currently visible on the map.
+// The last behaviour happens because onViewportChange changes whenever one
+// of our filter-dependent request functions changes.
 // ============================================================================
 
 function MapViewportWatcher({ onViewportChange }) {
@@ -57,15 +58,14 @@ function MapViewportWatcher({ onViewportChange }) {
 
 
   // --------------------------------------------------------------------------
-  // REPORT THE INITIAL MAP EXTENT
+  // REPORT THE CURRENT EXTENT
   // --------------------------------------------------------------------------
   //
-  // Without this effect, wildfire data would not be requested until the user
-  // manually moved the map for the first time.
+  // This runs when the component first loads.
   //
-  // onViewportChange can also change when a filter changes. That is useful:
-  // the effect will report the current bounds again, causing the wildfire
-  // request to refresh using the newly selected filter.
+  // It also runs again whenever onViewportChange changes. Because
+  // onViewportChange ultimately depends on our wildfire filters, changing a
+  // filter causes the current map extent to be queried again automatically.
   // --------------------------------------------------------------------------
 
   useEffect(() => {
@@ -80,7 +80,8 @@ function MapViewportWatcher({ onViewportChange }) {
   }, [map, onViewportChange]);
 
 
-  // This component performs map logic only and draws nothing itself.
+  // This component performs map logic only.
+  // It does not render any visible interface.
 
   return null;
 }
@@ -92,7 +93,7 @@ function MapViewportWatcher({ onViewportChange }) {
 
 function App() {
   // ==========================================================================
-  // MAP DATA STATE
+  // WILDFIRE MAP DATA
   // ==========================================================================
 
   // GeoJSON FeatureCollection currently displayed on the map.
@@ -101,47 +102,78 @@ function App() {
 
 
   // Incrementing this value forces React Leaflet to rebuild the GeoJSON layer
-  // whenever a new API response is received.
+  // whenever a fresh API response arrives.
 
   const [geoJsonVersion, setGeoJsonVersion] = useState(0);
 
 
-  // Stores a user-visible error if the wildfire request fails.
+  // Stores a message if the wildfire request fails.
 
   const [error, setError] = useState(null);
 
 
   // ==========================================================================
-  // FILTER STATE
+  // WILDFIRE FILTERS
   // ==========================================================================
 
-  // Selected wildfire cause.
+
+  // --------------------------------------------------------------------------
+  // CAUSE
+  // --------------------------------------------------------------------------
   //
-  // An empty string represents "All causes".
+  // Empty string = no cause restriction.
   //
-  // The historical wildfire dataset contains three cause categories:
+  // The historical wildfire dataset contains:
   //
   //   Person
   //   Lightning
   //   Unknown
-  //
-  // The backend already accepts a "cause" query parameter, so this state can
-  // be passed directly into the existing /api/fire-map request.
 
   const [cause, setCause] = useState('');
+
+
+  // --------------------------------------------------------------------------
+  // MINIMUM YEAR
+  // --------------------------------------------------------------------------
+  //
+  // Empty string = no lower year restriction.
+  //
+  // Examples:
+  //
+  //   2000 + blank maximum
+  //   means:
+  //   "show fires from 2000 onward"
+  //
+  // The historical dataset currently spans 1917 through 2022.
+
+  const [minYear, setMinYear] = useState('');
+
+
+  // --------------------------------------------------------------------------
+  // MAXIMUM YEAR
+  // --------------------------------------------------------------------------
+  //
+  // Empty string = no upper year restriction.
+  //
+  // Example:
+  //
+  //   blank minimum + 2000
+  //   means:
+  //   "show fires up to and including 2000"
+
+  const [maxYear, setMaxYear] = useState('');
 
 
   // ==========================================================================
   // NETWORK REQUEST TRACKING
   // ==========================================================================
 
-  // Stores the AbortController for the current wildfire request.
+  // Stores the AbortController associated with the current wildfire request.
   //
-  // Suppose the user quickly pans across the map several times. A previous
-  // request may still be running when a newer one begins.
+  // If the user pans, zooms, or changes filters while an older request is
+  // still running, we cancel the older request before starting the new one.
   //
-  // Cancelling the older request prevents an outdated response from
-  // overwriting data from the newest viewport.
+  // This prevents stale responses from overwriting newer map data.
 
   const requestControllerRef = useRef(null);
 
@@ -153,7 +185,56 @@ function App() {
   const loadWildfiresForViewport = useCallback(
     async (viewport) => {
       // ----------------------------------------------------------------------
-      // CANCEL THE PREVIOUS REQUEST
+      // PREVENT REQUESTS FOR PARTIALLY TYPED YEARS
+      // ----------------------------------------------------------------------
+      //
+      // HTML input fields update React state after every keystroke.
+      //
+      // Therefore, when the user types:
+      //
+      //   2022
+      //
+      // React temporarily sees:
+      //
+      //   2
+      //   20
+      //   202
+      //   2022
+      //
+      // Previously, the first three temporary values were immediately sent to
+      // the API. The backend correctly rejected them because they are not
+      // sensible wildfire years, producing temporary 400 responses.
+      //
+      // We now wait until a non-empty year contains exactly four digits before
+      // requesting wildfire data.
+      //
+      // Importantly, an EMPTY value remains completely valid.
+      //
+      // This means all of these still work:
+      //
+      //   From 2000 | To blank
+      //   From blank | To 2000
+      //   From 2000 | To 2022
+      //   From blank | To blank
+      // ----------------------------------------------------------------------
+
+      const minYearIsIncomplete =
+        minYear !== '' && !/^\d{4}$/.test(minYear);
+
+      const maxYearIsIncomplete =
+        maxYear !== '' && !/^\d{4}$/.test(maxYear);
+
+
+      // If either populated field is still incomplete, wait for the user to
+      // finish entering the year.
+
+      if (minYearIsIncomplete || maxYearIsIncomplete) {
+        return;
+      }
+
+
+      // ----------------------------------------------------------------------
+      // CANCEL ANY PREVIOUS REQUEST
       // ----------------------------------------------------------------------
 
       if (requestControllerRef.current) {
@@ -161,7 +242,7 @@ function App() {
       }
 
 
-      // Create a controller for the new request.
+      // Create a controller for the request we are about to send.
 
       const controller = new AbortController();
 
@@ -169,25 +250,25 @@ function App() {
 
 
       // ----------------------------------------------------------------------
-      // BUILD THE SPATIAL QUERY
+      // BUILD THE API QUERY
       // ----------------------------------------------------------------------
       //
-      // Every request contains the current Leaflet viewport.
+      // Every request includes the visible Leaflet extent.
       //
-      // Example:
+      // A complete request might look conceptually like:
       //
       // /api/fire-map
-      //   ?west=-120.5
-      //   &south=49.0
-      //   &east=-119.0
-      //   &north=50.0
+      //   ?west=-121
+      //   &south=49
+      //   &east=-119
+      //   &north=51
+      //   &cause=Lightning
+      //   &minYear=2000
+      //   &maxYear=2022
       //   &limit=1000
       //
-      // If a wildfire cause has been selected, we will additionally send:
-      //
-      //   &cause=Lightning
-      //
-      // If "All causes" is selected, the cause parameter is omitted entirely.
+      // Optional filters are omitted entirely if the corresponding control is
+      // blank.
       // ----------------------------------------------------------------------
 
       const parameters = new URLSearchParams({
@@ -196,39 +277,58 @@ function App() {
         east: String(viewport.east),
         north: String(viewport.north),
 
-        // Temporary safety ceiling for interactive mapping.
+        // Interactive-map safety limit.
         //
-        // At detailed zoom levels the spatial filter normally reduces the
-        // result below this limit.
+        // This prevents very large GeoJSON responses when the visible extent
+        // contains thousands of historical fires.
+
         limit: '1000',
       });
 
 
-      // Add the cause filter only when a specific cause is selected.
+      // ----------------------------------------------------------------------
+      // CAUSE PARAMETER
+      // ----------------------------------------------------------------------
 
       if (cause) {
         parameters.set('cause', cause);
       }
 
 
+      // ----------------------------------------------------------------------
+      // MINIMUM YEAR PARAMETER
+      // ----------------------------------------------------------------------
+      //
+      // A blank minimum year means there is no lower bound.
+
+      if (minYear) {
+        parameters.set('minYear', minYear);
+      }
+
+
+      // ----------------------------------------------------------------------
+      // MAXIMUM YEAR PARAMETER
+      // ----------------------------------------------------------------------
+      //
+      // A blank maximum year means there is no upper bound.
+
+      if (maxYear) {
+        parameters.set('maxYear', maxYear);
+      }
+
+
       try {
-        // Remove any previous error before starting the new request.
+        // Clear an old error before starting a fresh request.
 
         setError(null);
 
 
         // --------------------------------------------------------------------
-        // REQUEST DATA FROM THE EXPRESS API
+        // REQUEST FILTERED GEOJSON
         // --------------------------------------------------------------------
         //
-        // Vite proxies "/api" to the Express backend on port 3001.
-        //
-        // The browser therefore communicates with:
-        //
-        //   /api/fire-map
-        //
-        // rather than hard-coding the backend host and port in the component.
-        // --------------------------------------------------------------------
+        // Vite proxies requests beginning with /api to our Express backend on
+        // localhost:3001.
 
         const response = await fetch(
           `/api/fire-map?${parameters.toString()}`,
@@ -238,7 +338,7 @@ function App() {
         );
 
 
-        // Treat non-successful HTTP responses as application errors.
+        // Any HTTP response outside the successful range becomes an error.
 
         if (!response.ok) {
           throw new Error(
@@ -247,7 +347,7 @@ function App() {
         }
 
 
-        // Convert the API response into a JavaScript object.
+        // Parse the JSON response returned by Express.
 
         const data = await response.json();
 
@@ -256,21 +356,26 @@ function App() {
         // UPDATE THE MAP
         // --------------------------------------------------------------------
         //
-        // Only update state if this request is still the active request.
-        // --------------------------------------------------------------------
+        // Only update React state if this request has not been superseded by a
+        // newer request.
 
         if (!controller.signal.aborted) {
           setWildfires(data);
+
+
+          // Force React Leaflet to rebuild the GeoJSON layer.
 
           setGeoJsonVersion(
             (currentVersion) => currentVersion + 1
           );
 
 
-          // Temporary development information.
+          // ------------------------------------------------------------------
+          // DEVELOPMENT OUTPUT
+          // ------------------------------------------------------------------
           //
-          // This is useful while we build the explorer because we can verify
-          // that spatial and attribute filters are actually reaching PostGIS.
+          // This remains useful while we build the explorer because it lets us
+          // verify that the UI filters are reaching the API correctly.
 
           console.log(
             'Wildfire viewport response:',
@@ -283,15 +388,19 @@ function App() {
           );
         }
       } catch (requestError) {
-        // AbortError is expected when another map request supersedes this one.
-        // It should not be displayed to the user as an error.
+        // --------------------------------------------------------------------
+        // IGNORE INTENTIONAL REQUEST CANCELLATION
+        // --------------------------------------------------------------------
+        //
+        // AbortError simply means a newer viewport/filter request replaced the
+        // previous request.
 
         if (requestError.name === 'AbortError') {
           return;
         }
 
 
-        // Keep the detailed error available to us during development.
+        // Keep detailed information available in the development console.
 
         console.error(
           'Failed to load wildfire map data:',
@@ -299,19 +408,24 @@ function App() {
         );
 
 
-        // Show a simpler message to the map user.
+        // Store a simpler message for the visible map error box.
 
         setError(requestError.message);
       }
     },
 
-    // If the cause filter changes, create a new version of this function.
-    //
-    // That propagates through handleViewportChange and causes the viewport
-    // watcher to report the existing bounds again, refreshing the map with
-    // the selected cause.
 
-    [cause]
+    // Changing any of these values creates a new version of the request
+    // function.
+    //
+    // That eventually causes MapViewportWatcher to report the current map
+    // extent again, automatically refreshing the wildfire layer.
+
+    [
+      cause,
+      minYear,
+      maxYear,
+    ]
   );
 
 
@@ -321,13 +435,19 @@ function App() {
 
   const handleViewportChange = useCallback(
     (viewport) => {
+      // Temporary development output.
+
       console.log(
         'Map viewport changed:',
         viewport
       );
 
+
+      // Request wildfire data for this extent.
+
       loadWildfiresForViewport(viewport);
     },
+
     [loadWildfiresForViewport]
   );
 
@@ -343,12 +463,12 @@ function App() {
       center={[53.7, -127.6]}
 
 
-      // Province-level initial view.
+      // Province-scale initial zoom.
 
       zoom={5}
 
 
-      // Make the map fill the browser window.
+      // Make the Leaflet map fill the browser.
 
       style={{
         height: '100vh',
@@ -375,22 +495,8 @@ function App() {
 
 
       {/* ================================================================== */}
-      {/* EXPLORER CONTROLS                                                  */}
+      {/* WILDFIRE FILTER PANEL                                              */}
       {/* ================================================================== */}
-      {/*
-        This is the beginning of the actual wildfire explorer interface.
-
-        For now it contains only the Cause filter.
-
-        Later we can extend this same panel with:
-
-          - minimum year
-          - maximum year
-          - minimum fire size
-          - fire zone
-
-        without changing the overall map architecture.
-      */}
 
       <div
         style={{
@@ -398,7 +504,7 @@ function App() {
           top: '12px',
           right: '12px',
           zIndex: 1000,
-          width: '220px',
+          width: '240px',
           background: 'white',
           padding: '14px',
           borderRadius: '6px',
@@ -406,11 +512,15 @@ function App() {
           fontFamily: 'Arial, sans-serif',
         }}
       >
+        {/* ---------------------------------------------------------------- */}
+        {/* PANEL TITLE                                                      */}
+        {/* ---------------------------------------------------------------- */}
+
         <div
           style={{
             fontSize: '16px',
             fontWeight: 'bold',
-            marginBottom: '12px',
+            marginBottom: '14px',
           }}
         >
           Wildfire Filters
@@ -418,49 +528,158 @@ function App() {
 
 
         {/* ---------------------------------------------------------------- */}
-        {/* FIRE CAUSE                                                       */}
+        {/* CAUSE FILTER                                                     */}
         {/* ---------------------------------------------------------------- */}
 
-        <label
-          htmlFor="cause-filter"
+        <div
           style={{
-            display: 'block',
-            fontSize: '13px',
-            fontWeight: 'bold',
-            marginBottom: '5px',
+            marginBottom: '14px',
           }}
         >
-          Cause
-        </label>
+          <label
+            htmlFor="cause-filter"
+            style={{
+              display: 'block',
+              fontSize: '13px',
+              fontWeight: 'bold',
+              marginBottom: '5px',
+            }}
+          >
+            Cause
+          </label>
 
-        <select
-          id="cause-filter"
-          value={cause}
-          onChange={(event) => {
-            setCause(event.target.value);
-          }}
-          style={{
-            width: '100%',
-            padding: '7px',
-            fontSize: '14px',
-          }}
-        >
-          <option value="">
-            All causes
-          </option>
+          <select
+            id="cause-filter"
+            value={cause}
+            onChange={(event) => {
+              setCause(event.target.value);
+            }}
+            style={{
+              width: '100%',
+              padding: '7px',
+              fontSize: '14px',
+            }}
+          >
+            <option value="">
+              All causes
+            </option>
 
-          <option value="Person">
-            Person
-          </option>
+            <option value="Person">
+              Person
+            </option>
 
-          <option value="Lightning">
-            Lightning
-          </option>
+            <option value="Lightning">
+              Lightning
+            </option>
 
-          <option value="Unknown">
-            Unknown
-          </option>
-        </select>
+            <option value="Unknown">
+              Unknown
+            </option>
+          </select>
+        </div>
+
+
+        {/* ---------------------------------------------------------------- */}
+        {/* YEAR RANGE FILTER                                                */}
+        {/* ---------------------------------------------------------------- */}
+
+        <div>
+          <div
+            style={{
+              display: 'block',
+              fontSize: '13px',
+              fontWeight: 'bold',
+              marginBottom: '5px',
+            }}
+          >
+            Fire year
+          </div>
+
+
+          <div
+            style={{
+              display: 'flex',
+              gap: '8px',
+            }}
+          >
+            {/* ------------------------------------------------------------ */}
+            {/* MINIMUM / FROM YEAR                                          */}
+            {/* ------------------------------------------------------------ */}
+
+            <div
+              style={{
+                flex: 1,
+              }}
+            >
+              <label
+                htmlFor="min-year-filter"
+                style={{
+                  display: 'block',
+                  fontSize: '12px',
+                  marginBottom: '4px',
+                }}
+              >
+                From
+              </label>
+
+              <input
+                id="min-year-filter"
+                type="number"
+                min="1917"
+                max="2022"
+                placeholder="1917"
+                value={minYear}
+                onChange={(event) => {
+                  setMinYear(event.target.value);
+                }}
+                style={{
+                  width: '100%',
+                  padding: '7px',
+                  fontSize: '14px',
+                }}
+              />
+            </div>
+
+
+            {/* ------------------------------------------------------------ */}
+            {/* MAXIMUM / TO YEAR                                            */}
+            {/* ------------------------------------------------------------ */}
+
+            <div
+              style={{
+                flex: 1,
+              }}
+            >
+              <label
+                htmlFor="max-year-filter"
+                style={{
+                  display: 'block',
+                  fontSize: '12px',
+                  marginBottom: '4px',
+                }}
+              >
+                To
+              </label>
+
+              <input
+                id="max-year-filter"
+                type="number"
+                min="1917"
+                max="2022"
+                placeholder="2022"
+                value={maxYear}
+                onChange={(event) => {
+                  setMaxYear(event.target.value);
+                }}
+                style={{
+                  width: '100%',
+                  padding: '7px',
+                  fontSize: '14px',
+                }}
+              />
+            </div>
+          </div>
+        </div>
       </div>
 
 
@@ -470,21 +689,20 @@ function App() {
 
       {wildfires && (
         <GeoJSON
-          // A new key causes React Leaflet to rebuild the layer after each
-          // successful API response.
+          // Recreate the layer whenever fresh GeoJSON arrives.
 
           key={geoJsonVersion}
 
 
-          // The API response itself is a GeoJSON FeatureCollection.
+          // GeoJSON FeatureCollection returned by /api/fire-map.
 
           data={wildfires}
 
 
-          // Temporary wildfire styling.
+          // Temporary common wildfire symbology.
           //
-          // We can later style by year, cause, selection state, or another
-          // wildfire characteristic.
+          // Later we can replace this with styling based on cause, year,
+          // selection state, or another meaningful wildfire characteristic.
 
           style={{
             color: '#b91c1c',
