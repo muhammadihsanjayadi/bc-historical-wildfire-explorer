@@ -1713,7 +1713,23 @@ function App() {
                 styles.topSummaryStatus
               }
             >
-              Loading data...
+              <div
+                style={{
+                  fontWeight: 'bold',
+                  marginBottom: '3px',
+                }}
+              >
+                Loading historical fire data...
+              </div>
+
+              <div
+                style={{
+                  fontSize: '10px',
+                  color: '#777',
+                }}
+              >
+                The data service may take about a minute to start after a period of inactivity.
+              </div>
             </div>
           ) : (
             <>
