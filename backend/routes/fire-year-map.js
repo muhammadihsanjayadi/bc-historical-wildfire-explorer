@@ -14,6 +14,7 @@
 //
 //   cause
 //   minSize
+//   maxSize
 //   fireCentre
 //   fireZone
 //
@@ -177,6 +178,56 @@ router.get('/', async (req, res) => {
 
 
     // ------------------------------------------------------------------------
+    // MAXIMUM SIZE
+    // ------------------------------------------------------------------------
+
+    let maxSize = null;
+
+
+    if (
+        req.query.maxSize !== undefined &&
+        String(req.query.maxSize).trim() !== ''
+    ) {
+        maxSize =
+            Number(req.query.maxSize);
+
+
+        if (
+            !Number.isFinite(maxSize) ||
+            maxSize < 0
+        ) {
+            return res.status(400).json({
+                error:
+                    'Maximum fire size must be a non-negative number.'
+            });
+        }
+    }
+
+
+    // ------------------------------------------------------------------------
+    // SIZE RANGE
+    // ------------------------------------------------------------------------
+    //
+    // When both size limits are active, the maximum must not be smaller than
+    // the minimum.
+    //
+    // Equal values are allowed so users can intentionally target one exact
+    // recorded fire-size value.
+    // ------------------------------------------------------------------------
+
+    if (
+        minSize !== null &&
+        maxSize !== null &&
+        maxSize < minSize
+    ) {
+        return res.status(400).json({
+            error:
+                'Maximum fire size must be greater than or equal to minimum fire size.'
+        });
+    }
+
+
+    // ------------------------------------------------------------------------
     // FIRE CENTRE
     // ------------------------------------------------------------------------
 
@@ -227,10 +278,31 @@ router.get('/', async (req, res) => {
     // Geographic filters are deliberately added later so province and
     // per-centre statistics remain available even when the displayed map has
     // been narrowed to one centre or zone.
+    //
+    // A historical fire must also have a primary BC fire-zone membership.
+    //
+    // Investigation of the complete historical dataset found ten records
+    // without a primary fire-zone membership. Exact polygon tests confirmed
+    // that all ten are completely outside British Columbia.
+    //
+    // Requiring a primary membership therefore provides a lightweight way to
+    // exclude those outside-BC records without dynamically intersecting every
+    // wildfire polygon with the detailed BC boundary during each request.
     // ========================================================================
 
     const baseConditions = [
-        'f.fire_year = $1'
+        'f.fire_year = $1',
+
+        `EXISTS (
+            SELECT 1
+
+            FROM app.fire_zone_membership AS valid_membership
+
+            WHERE
+                valid_membership.fire_id = f.id
+
+                AND valid_membership.is_primary IS TRUE
+        )`
     ];
 
     const baseValues = [
@@ -257,6 +329,16 @@ router.get('/', async (req, res) => {
             baseValues,
             'f.size_ha >=',
             minSize
+        );
+    }
+
+
+    if (maxSize !== null) {
+        addCondition(
+            baseConditions,
+            baseValues,
+            'f.size_ha <=',
+            maxSize
         );
     }
 
@@ -328,11 +410,17 @@ router.get('/', async (req, res) => {
                 `
                 SELECT
                     f.id,
+
                     f.fire_number,
+
                     f.fire_label,
+
                     f.fire_year,
+
                     f.fire_date,
+
                     f.fire_cause,
+
                     f.size_ha,
 
                     primary_zone.fire_centre,
@@ -576,6 +664,9 @@ router.get('/', async (req, res) => {
 
                 minSize:
                     minSize,
+
+                maxSize:
+                    maxSize,
 
                 fireCentre:
                     fireCentre || null,

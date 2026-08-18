@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -23,13 +24,19 @@ import 'leaflet/dist/leaflet.css';
 
 const INITIAL_MAP_ZOOM = 5;
 
+const MIN_FIRE_YEAR = 1917;
+const MAX_FIRE_YEAR = 2022;
+
 const MIN_POINT_SIZE = 0.01;
 const MAX_POINT_SIZE = 10;
 const DEFAULT_POINT_SIZE = 0.2;
 
+const MODE_OVERVIEW = 'overview';
+const MODE_ANNUAL = 'annual';
+
 
 // ============================================================================
-// REUSABLE INTERFACE STYLES
+// INTERFACE STYLES
 // ============================================================================
 
 const styles = {
@@ -42,8 +49,8 @@ const styles = {
   },
 
   sidebar: {
-    flex: '0 0 270px',
-    width: '270px',
+    flex: '0 0 290px',
+    width: '290px',
     height: '100%',
     boxSizing: 'border-box',
     overflowY: 'auto',
@@ -60,7 +67,16 @@ const styles = {
   },
 
   section: {
-    marginBottom: '14px',
+    marginBottom: '16px',
+  },
+
+  sectionTitle: {
+    fontSize: '12px',
+    fontWeight: 'bold',
+    textTransform: 'uppercase',
+    letterSpacing: '0.4px',
+    color: '#555',
+    marginBottom: '8px',
   },
 
   label: {
@@ -89,39 +105,62 @@ const styles = {
     color: '#777',
     lineHeight: 1.35,
   },
+
+  divider: {
+    border: 0,
+    borderTop: '1px solid #e2e2e2',
+    margin: '16px 0',
+  },
+
+  summaryBox: {
+    border: '1px solid #dddddd',
+    borderRadius: '5px',
+    padding: '10px',
+    marginBottom: '10px',
+    background: '#fafafa',
+  },
+
+  summaryTitle: {
+    fontSize: '13px',
+    fontWeight: 'bold',
+    marginBottom: '7px',
+  },
+
+  summaryRow: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    gap: '10px',
+    fontSize: '11px',
+    marginBottom: '4px',
+  },
+
+  error: {
+    fontSize: '11px',
+    color: '#b91c1c',
+    lineHeight: 1.35,
+  },
 };
 
 
 // ============================================================================
-// NUMBER HELPERS
+// GENERAL HELPERS
 // ============================================================================
 
-function clamp(
-  value,
-  minimum,
-  maximum
-) {
+function clamp(value, minimum, maximum) {
   return Math.max(
     minimum,
-    Math.min(
-      maximum,
-      value
-    )
+    Math.min(maximum, value)
   );
 }
 
 
 function normalizePointSize(value) {
-  const numericValue =
-    Number(value);
+  const numericValue = Number(value);
 
-  if (
-    !Number.isFinite(
-      numericValue
-    )
-  ) {
+  if (!Number.isFinite(numericValue)) {
     return null;
   }
+
 
   return (
     Math.round(
@@ -129,28 +168,45 @@ function normalizePointSize(value) {
         numericValue,
         MIN_POINT_SIZE,
         MAX_POINT_SIZE
-      ) *
-      100
-    ) /
-    100
+      ) * 100
+    ) / 100
   );
 }
 
 
-function formatPointSize(value) {
-  const normalized =
-    normalizePointSize(value);
+function isValidYear(value) {
+  const text = String(value);
 
-  if (
-    normalized === null
-  ) {
-    return String(
-      DEFAULT_POINT_SIZE
-    );
+  if (!/^\d{4}$/.test(text)) {
+    return false;
   }
 
-  return String(
-    normalized
+
+  const year = Number(text);
+
+  return (
+    year >= MIN_FIRE_YEAR &&
+    year <= MAX_FIRE_YEAR
+  );
+}
+
+
+function formatNumber(
+  value,
+  maximumFractionDigits = 0
+) {
+  const numericValue = Number(value);
+
+  if (!Number.isFinite(numericValue)) {
+    return 'Not available';
+  }
+
+
+  return numericValue.toLocaleString(
+    undefined,
+    {
+      maximumFractionDigits,
+    }
   );
 }
 
@@ -178,6 +234,7 @@ function displayValue(value) {
     return 'Not available';
   }
 
+
   return escapeHtml(value);
 }
 
@@ -191,206 +248,34 @@ function formatFireDate(value) {
     return 'Not available';
   }
 
-  const text =
-    String(value);
 
-  if (
-    /^\d{4}-\d{2}-\d{2}/.test(
-      text
-    )
-  ) {
+  const text = String(value);
+
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) {
     return escapeHtml(
-      text.slice(
-        0,
-        10
-      )
+      text.slice(0, 10)
     );
   }
+
 
   return escapeHtml(text);
 }
 
 
 function formatFireSize(value) {
-  if (
-    value === null ||
-    value === undefined ||
-    value === ''
-  ) {
+  const numericValue = Number(value);
+
+  if (!Number.isFinite(numericValue)) {
     return 'Not available';
   }
 
-  const numericValue =
-    Number(value);
-
-  if (
-    !Number.isFinite(
-      numericValue
-    )
-  ) {
-    return displayValue(value);
-  }
 
   return `${numericValue.toLocaleString()} ha`;
 }
 
 
-// ============================================================================
-// POINT STYLING
-// ============================================================================
-//
-// Every matching wildfire remains loaded at every zoom level.
-//
-// Zoom controls the automatic base radius.
-//
-// Point size is a user-controlled multiplier applied to that radius.
-//
-// Point size never changes which wildfire records are loaded.
-// ============================================================================
-
-function getBasePointRadius(zoom) {
-  if (zoom <= 3) {
-    return 0.45;
-  }
-
-  if (zoom === 4) {
-    return 0.6;
-  }
-
-  if (zoom === 5) {
-    return 0.9;
-  }
-
-  if (zoom === 6) {
-    return 1.25;
-  }
-
-  if (zoom === 7) {
-    return 1.75;
-  }
-
-  if (zoom === 8) {
-    return 2.25;
-  }
-
-  if (zoom === 9) {
-    return 2.75;
-  }
-
-  if (zoom === 10) {
-    return 3.25;
-  }
-
-  if (zoom === 11) {
-    return 3.75;
-  }
-
-  return 4;
-}
-
-
-function getPointStyle(
-  zoom,
-  sizeHa,
-  pointSize
-) {
-  let radius =
-    getBasePointRadius(
-      zoom
-    ) *
-    pointSize;
-
-
-  // Give exceptionally large fires a small visual emphasis at closer zooms.
-
-  const numericSize =
-    Number(sizeHa);
-
-  if (
-    zoom >= 7 &&
-    Number.isFinite(
-      numericSize
-    ) &&
-    numericSize >= 10000
-  ) {
-    radius *= 1.1;
-  }
-
-
-  // Extremely small points do not need an outline.
-
-  const weight =
-    radius < 0.4
-      ? 0
-      : Math.min(
-          1,
-          radius * 0.18
-        );
-
-
-  return {
-    radius,
-    weight,
-  };
-}
-
-
-function createWildfirePoint(
-  feature,
-  latlng,
-  zoom,
-  pointSize
-) {
-  const properties =
-    feature.properties || {};
-
-  const pointStyle =
-    getPointStyle(
-      zoom,
-      properties.size_ha,
-      pointSize
-    );
-
-  return L.circleMarker(
-    latlng,
-    {
-      radius:
-        pointStyle.radius,
-
-      color:
-        '#b91c1c',
-
-      weight:
-        pointStyle.weight,
-
-      opacity:
-        0.9,
-
-      fillColor:
-        '#ef4444',
-
-      fillOpacity:
-        0.72,
-
-      interactive:
-        true,
-    }
-  );
-}
-
-
-// ============================================================================
-// WILDFIRE POPUP
-// ============================================================================
-
-function bindWildfirePopup(
-  feature,
-  layer
-) {
-  const properties =
-    feature.properties || {};
-
-  const popupContent = `
+function buildWildfirePopup(properties) {
+  return `
     <div
       style="
         min-width: 220px;
@@ -444,11 +329,122 @@ function bindWildfirePopup(
       </div>
     </div>
   `;
+}
 
+
+function bindWildfirePopup(feature, layer) {
   layer.bindPopup(
-    popupContent,
+    buildWildfirePopup(
+      feature.properties || {}
+    ),
     {
       maxWidth: 320,
+    }
+  );
+}
+
+
+// ============================================================================
+// HISTORICAL OVERVIEW POINT SYMBOLS
+// ============================================================================
+
+function getBasePointRadius(zoom) {
+  if (zoom <= 3) {
+    return 0.45;
+  }
+
+
+  if (zoom === 4) {
+    return 0.6;
+  }
+
+
+  if (zoom === 5) {
+    return 0.9;
+  }
+
+
+  if (zoom === 6) {
+    return 1.25;
+  }
+
+
+  if (zoom === 7) {
+    return 1.75;
+  }
+
+
+  if (zoom === 8) {
+    return 2.25;
+  }
+
+
+  if (zoom === 9) {
+    return 2.75;
+  }
+
+
+  if (zoom === 10) {
+    return 3.25;
+  }
+
+
+  if (zoom === 11) {
+    return 3.75;
+  }
+
+
+  return 4;
+}
+
+
+function getPointStyle(zoom, pointSize) {
+  const radius =
+    getBasePointRadius(zoom) *
+    pointSize;
+
+
+  return {
+    radius,
+
+    weight:
+      radius < 0.4
+        ? 0
+        : Math.min(
+            1,
+            radius * 0.18
+          ),
+  };
+}
+
+
+function createWildfirePoint(
+  feature,
+  latlng,
+  zoom,
+  pointSize
+) {
+  const pointStyle =
+    getPointStyle(
+      zoom,
+      pointSize
+    );
+
+
+  return L.circleMarker(
+    latlng,
+    {
+      radius: pointStyle.radius,
+
+      color: '#b91c1c',
+
+      weight: pointStyle.weight,
+
+      opacity: 0.9,
+
+      fillColor: '#ef4444',
+
+      fillOpacity: 0.72,
     }
   );
 }
@@ -469,7 +465,90 @@ function MapZoomWatcher({
     },
   });
 
+
   return null;
+}
+
+
+// ============================================================================
+// ANNUAL SUMMARY
+// ============================================================================
+
+function SummaryBox({
+  title,
+  summary,
+}) {
+  if (!summary) {
+    return null;
+  }
+
+
+  return (
+    <div
+      style={
+        styles.summaryBox
+      }
+    >
+      <div
+        style={
+          styles.summaryTitle
+        }
+      >
+        {title}
+      </div>
+
+      <div
+        style={
+          styles.summaryRow
+        }
+      >
+        <span>
+          Fires
+        </span>
+
+        <strong>
+          {formatNumber(
+            summary.fireCount
+          )}
+        </strong>
+      </div>
+
+      <div
+        style={
+          styles.summaryRow
+        }
+      >
+        <span>
+          Area burned
+        </span>
+
+        <strong>
+          {formatNumber(
+            summary.totalAreaHa,
+            1
+          )} ha
+        </strong>
+      </div>
+
+      <div
+        style={{
+          ...styles.summaryRow,
+          marginBottom: 0,
+        }}
+      >
+        <span>
+          Total perimeter
+        </span>
+
+        <strong>
+          {formatNumber(
+            summary.totalPerimeterKm,
+            1
+          )} km
+        </strong>
+      </div>
+    </div>
+  );
 }
 
 
@@ -478,18 +557,24 @@ function MapZoomWatcher({
 // ============================================================================
 
 function App() {
-  // --------------------------------------------------------------------------
-  // WILDFIRE DATA
-  // --------------------------------------------------------------------------
-
+  // Display mode.
   const [
-    wildfires,
-    setWildfires,
+    displayMode,
+    setDisplayMode,
+  ] = useState(
+    MODE_OVERVIEW
+  );
+
+
+  // Wildfire features.
+  const [
+    wildfireData,
+    setWildfireData,
   ] = useState(null);
 
   const [
-    geoJsonVersion,
-    setGeoJsonVersion,
+    wildfireVersion,
+    setWildfireVersion,
   ] = useState(0);
 
   const [
@@ -498,15 +583,89 @@ function App() {
   ] = useState(false);
 
   const [
-    error,
-    setError,
+    wildfireError,
+    setWildfireError,
   ] = useState(null);
 
 
-  // --------------------------------------------------------------------------
-  // MAP DISPLAY
-  // --------------------------------------------------------------------------
+  // Annual statistics.
+  const [
+    annualSummary,
+    setAnnualSummary,
+  ] = useState(null);
 
+
+  // Geographic boundaries.
+  const [
+    boundaries,
+    setBoundaries,
+  ] = useState(null);
+
+  const [
+    boundaryError,
+    setBoundaryError,
+  ] = useState(null);
+
+
+  // Fire-zone lookup table.
+  const [
+    fireZones,
+    setFireZones,
+  ] = useState([]);
+
+  const [
+    fireZonesError,
+    setFireZonesError,
+  ] = useState(null);
+
+
+  // Shared wildfire filters.
+  const [
+    cause,
+    setCause,
+  ] = useState('');
+
+  const [
+    minSize,
+    setMinSize,
+  ] = useState('');
+
+  const [
+    maxSize,
+    setMaxSize,
+  ] = useState('');
+
+  const [
+    fireCentre,
+    setFireCentre,
+  ] = useState('');
+
+  const [
+    fireZone,
+    setFireZone,
+  ] = useState('');
+
+
+  // Historical Overview year range.
+  const [
+    minYear,
+    setMinYear,
+  ] = useState('');
+
+  const [
+    maxYear,
+    setMaxYear,
+  ] = useState('');
+
+
+  // Annual Perimeters year.
+  const [
+    annualYear,
+    setAnnualYear,
+  ] = useState('2022');
+
+
+  // Historical Overview point display.
   const [
     mapZoom,
     setMapZoom,
@@ -525,70 +684,79 @@ function App() {
     pointSizeInput,
     setPointSizeInput,
   ] = useState(
-    String(
-      DEFAULT_POINT_SIZE
-    )
+    String(DEFAULT_POINT_SIZE)
   );
 
+
+  // Leaflet and request references.
   const wildfireLayerRef =
     useRef(null);
 
-
-  // --------------------------------------------------------------------------
-  // FILTERS
-  // --------------------------------------------------------------------------
-
-  const [
-    cause,
-    setCause,
-  ] = useState('');
-
-  const [
-    minYear,
-    setMinYear,
-  ] = useState('');
-
-  const [
-    maxYear,
-    setMaxYear,
-  ] = useState('');
-
-  const [
-    minSize,
-    setMinSize,
-  ] = useState('');
-
-  const [
-    fireZone,
-    setFireZone,
-  ] = useState('');
-
-
-  // --------------------------------------------------------------------------
-  // FIRE-ZONE REFERENCE DATA
-  // --------------------------------------------------------------------------
-
-  const [
-    fireZones,
-    setFireZones,
-  ] = useState([]);
-
-  const [
-    fireZonesError,
-    setFireZonesError,
-  ] = useState(null);
-
-
-  // --------------------------------------------------------------------------
-  // ACTIVE WILDFIRE REQUEST
-  // --------------------------------------------------------------------------
-
-  const requestControllerRef =
+  const wildfireRequestRef =
     useRef(null);
+
+  const wildfireGenerationRef =
+    useRef(0);
+
+  const boundaryRequestRef =
+    useRef(null);
+
+  const boundaryGenerationRef =
+    useRef(0);
 
 
   // ==========================================================================
-  // LOAD FIRE ZONES
+  // FIRE-CENTRE AND FIRE-ZONE OPTIONS
+  // ==========================================================================
+
+  const fireCentres =
+    useMemo(
+      () => [
+        ...new Set(
+          fireZones
+            .map(
+              (zone) =>
+                zone.fire_centre
+            )
+            .filter(Boolean)
+        ),
+      ].sort(),
+      [
+        fireZones,
+      ]
+    );
+
+
+  const availableFireZones =
+    useMemo(
+      () => {
+        if (!fireCentre) {
+          return [];
+        }
+
+
+        return fireZones
+          .filter(
+            (zone) =>
+              zone.fire_centre ===
+              fireCentre
+          )
+          .sort(
+            (a, b) =>
+              a.fire_zone.localeCompare(
+                b.fire_zone
+              )
+          );
+      },
+      [
+        fireZones,
+        fireCentre,
+      ]
+    );
+
+
+  // ==========================================================================
+  // LOAD FIRE-ZONE REFERENCE DATA
   // ==========================================================================
 
   useEffect(() => {
@@ -600,6 +768,7 @@ function App() {
       try {
         setFireZonesError(null);
 
+
         const response =
           await fetch(
             '/api/fire-zones',
@@ -609,14 +778,17 @@ function App() {
             }
           );
 
+
         if (!response.ok) {
           throw new Error(
             `Fire-zone request failed with status ${response.status}.`
           );
         }
 
+
         const data =
           await response.json();
+
 
         if (
           !controller.signal.aborted
@@ -629,21 +801,23 @@ function App() {
               : []
           );
         }
-      } catch (requestError) {
+      } catch (error) {
         if (
-          requestError.name ===
+          error.name ===
           'AbortError'
         ) {
           return;
         }
 
+
         console.error(
           'Failed to load fire zones:',
-          requestError
+          error
         );
 
+
         setFireZonesError(
-          requestError.message
+          error.message
         );
       }
     }
@@ -659,43 +833,210 @@ function App() {
 
 
   // ==========================================================================
-  // LOAD WILDFIRE POINTS
+  // LOAD GEOGRAPHIC EXTENT BOUNDARIES
+  // ==========================================================================
+  //
+  // Every request receives a monotonically increasing generation number.
+  //
+  // Even if an older network request somehow completes after it has been
+  // aborted, it is forbidden from updating state unless its generation still
+  // matches the most recent request.
+  //
+  // The old geometry is cleared immediately so a previous selection is never
+  // displayed as though it belongs to the new dropdown selection.
   // ==========================================================================
 
-  const loadWildfirePoints =
+  useEffect(() => {
+    if (
+      boundaryRequestRef.current
+    ) {
+      boundaryRequestRef.current.abort();
+    }
+
+
+    const controller =
+      new AbortController();
+
+    boundaryRequestRef.current =
+      controller;
+
+
+    const generation =
+      boundaryGenerationRef.current + 1;
+
+    boundaryGenerationRef.current =
+      generation;
+
+
+    // Remove the previous geographic extent immediately.
+    setBoundaries(null);
+
+    setBoundaryError(null);
+
+
+    async function loadBoundaries() {
+      const parameters =
+        new URLSearchParams();
+
+
+      if (fireCentre) {
+        parameters.set(
+          'fireCentre',
+          fireCentre
+        );
+      }
+
+
+      if (
+        fireCentre &&
+        fireZone
+      ) {
+        parameters.set(
+          'fireZone',
+          fireZone
+        );
+      }
+
+
+      const queryString =
+        parameters.toString();
+
+
+      const requestUrl =
+        queryString
+          ? `/api/fire-boundaries?${queryString}`
+          : '/api/fire-boundaries';
+
+
+      try {
+        const response =
+          await fetch(
+            requestUrl,
+            {
+              signal:
+                controller.signal,
+            }
+          );
+
+
+        if (!response.ok) {
+          throw new Error(
+            `Boundary request failed with status ${response.status}.`
+          );
+        }
+
+
+        const data =
+          await response.json();
+
+
+        // Ignore stale responses.
+        if (
+          controller.signal.aborted ||
+          generation !==
+            boundaryGenerationRef.current
+        ) {
+          return;
+        }
+
+
+        setBoundaries(data);
+      } catch (error) {
+        if (
+          error.name ===
+            'AbortError' ||
+          generation !==
+            boundaryGenerationRef.current
+        ) {
+          return;
+        }
+
+
+        console.error(
+          'Failed to load fire boundaries:',
+          error
+        );
+
+
+        setBoundaryError(
+          error.message
+        );
+      }
+    }
+
+
+    loadBoundaries();
+
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    fireCentre,
+    fireZone,
+  ]);
+
+
+  // ==========================================================================
+  // LOAD WILDFIRE DATA
+  // ==========================================================================
+
+  const loadWildfireData =
     useCallback(
       async () => {
-        const minYearIsIncomplete =
-          minYear !== '' &&
-          !/^\d{4}$/.test(
-            minYear
-          );
+        // Historical Overview may use blank years, but a partially typed
+        // year should not trigger an API request.
+        if (
+          displayMode ===
+          MODE_OVERVIEW
+        ) {
+          if (
+            minYear !== '' &&
+            !isValidYear(minYear)
+          ) {
+            return;
+          }
 
-        const maxYearIsIncomplete =
-          maxYear !== '' &&
-          !/^\d{4}$/.test(
-            maxYear
-          );
+
+          if (
+            maxYear !== '' &&
+            !isValidYear(maxYear)
+          ) {
+            return;
+          }
+        }
+
 
         if (
-          minYearIsIncomplete ||
-          maxYearIsIncomplete
+          displayMode ===
+            MODE_ANNUAL &&
+          !isValidYear(
+            annualYear
+          )
         ) {
           return;
         }
 
 
         if (
-          requestControllerRef.current
+          wildfireRequestRef.current
         ) {
-          requestControllerRef.current.abort();
+          wildfireRequestRef.current.abort();
         }
+
 
         const controller =
           new AbortController();
 
-        requestControllerRef.current =
+        wildfireRequestRef.current =
           controller;
+
+
+        const generation =
+          wildfireGenerationRef.current + 1;
+
+        wildfireGenerationRef.current =
+          generation;
 
 
         const parameters =
@@ -709,19 +1050,6 @@ function App() {
           );
         }
 
-        if (minYear) {
-          parameters.set(
-            'minYear',
-            minYear
-          );
-        }
-
-        if (maxYear) {
-          parameters.set(
-            'maxYear',
-            maxYear
-          );
-        }
 
         if (
           minSize !== ''
@@ -732,7 +1060,29 @@ function App() {
           );
         }
 
-        if (fireZone) {
+
+        if (
+          maxSize !== ''
+        ) {
+          parameters.set(
+            'maxSize',
+            maxSize
+          );
+        }
+
+
+        if (fireCentre) {
+          parameters.set(
+            'fireCentre',
+            fireCentre
+          );
+        }
+
+
+        if (
+          fireCentre &&
+          fireZone
+        ) {
           parameters.set(
             'fireZone',
             fireZone
@@ -740,18 +1090,53 @@ function App() {
         }
 
 
-        const queryString =
-          parameters.toString();
+        let requestUrl;
 
-        const requestUrl =
-          queryString
-            ? `/api/fire-points?${queryString}`
-            : '/api/fire-points';
+
+        if (
+          displayMode ===
+          MODE_OVERVIEW
+        ) {
+          if (minYear) {
+            parameters.set(
+              'minYear',
+              minYear
+            );
+          }
+
+
+          if (maxYear) {
+            parameters.set(
+              'maxYear',
+              maxYear
+            );
+          }
+
+
+          const queryString =
+            parameters.toString();
+
+
+          requestUrl =
+            queryString
+              ? `/api/fire-points?${queryString}`
+              : '/api/fire-points';
+        } else {
+          parameters.set(
+            'year',
+            annualYear
+          );
+
+
+          requestUrl =
+            `/api/fire-year-map?${parameters.toString()}`;
+        }
 
 
         try {
-          setError(null);
+          setWildfireError(null);
           setIsLoading(true);
+
 
           const response =
             await fetch(
@@ -762,114 +1147,147 @@ function App() {
               }
             );
 
+
           if (!response.ok) {
             throw new Error(
-              `Wildfire point request failed with status ${response.status}.`
+              `Wildfire request failed with status ${response.status}.`
             );
           }
+
 
           const data =
             await response.json();
 
+
+          // Never allow an older request to overwrite a newer filter state.
           if (
-            !controller.signal.aborted
-          ) {
-            setWildfires(
-              data
-            );
-
-            setGeoJsonVersion(
-              (currentVersion) =>
-                currentVersion + 1
-            );
-
-            console.log(
-              'Wildfire point response:',
-              {
-                matched:
-                  data.matched,
-
-                returned:
-                  data.returned,
-
-                truncated:
-                  data.truncated,
-
-                filters:
-                  data.filters,
-              }
-            );
-          }
-        } catch (requestError) {
-          if (
-            requestError.name ===
-            'AbortError'
+            controller.signal.aborted ||
+            generation !==
+              wildfireGenerationRef.current
           ) {
             return;
           }
 
-          console.error(
-            'Failed to load wildfire point data:',
-            requestError
+
+          setWildfireData(data);
+
+
+          setWildfireVersion(
+            (version) =>
+              version + 1
           );
 
-          setError(
-            requestError.message
+
+          if (
+            displayMode ===
+            MODE_ANNUAL
+          ) {
+            setAnnualSummary(
+              data.summary || null
+            );
+          } else {
+            setAnnualSummary(null);
+          }
+
+
+          console.log(
+            'Wildfire response:',
+            {
+              mode:
+                displayMode,
+
+              matched:
+                data.matched,
+
+              returned:
+                data.returned,
+
+              truncated:
+                data.truncated,
+
+              filters:
+                data.filters,
+            }
           );
+        } catch (error) {
+          if (
+            error.name ===
+              'AbortError' ||
+            generation !==
+              wildfireGenerationRef.current
+          ) {
+            return;
+          }
+
+
+          console.error(
+            'Failed to load wildfire data:',
+            error
+          );
+
+
+          setWildfireError(
+            error.message
+          );
+
+          setWildfireData(null);
+
+          setAnnualSummary(null);
         } finally {
           if (
-            requestControllerRef.current ===
-              controller &&
+            generation ===
+              wildfireGenerationRef.current &&
             !controller.signal.aborted
           ) {
-            setIsLoading(
-              false
-            );
+            setIsLoading(false);
           }
         }
       },
-
       [
-        cause,
+        displayMode,
         minYear,
         maxYear,
+        annualYear,
+        cause,
         minSize,
+        maxSize,
+        fireCentre,
         fireZone,
       ]
     );
 
 
   useEffect(() => {
-    loadWildfirePoints();
+    loadWildfireData();
+
 
     return () => {
       if (
-        requestControllerRef.current
+        wildfireRequestRef.current
       ) {
-        requestControllerRef.current.abort();
+        wildfireRequestRef.current.abort();
       }
     };
   }, [
-    loadWildfirePoints,
+    loadWildfireData,
   ]);
 
 
   // ==========================================================================
-  // UPDATE EXISTING POINT SYMBOLS
+  // POINT SIZE
   // ==========================================================================
 
   const updatePointStyles =
     useCallback(
-      (
-        zoom,
-        multiplier
-      ) => {
+      (zoom, multiplier) => {
         const geoJsonLayer =
           wildfireLayerRef.current;
+
 
         if (!geoJsonLayer) {
           return;
         }
+
 
         geoJsonLayer.eachLayer(
           (layer) => {
@@ -880,20 +1298,18 @@ function App() {
               return;
             }
 
-            const properties =
-              layer.feature?.properties ||
-              {};
 
             const pointStyle =
               getPointStyle(
                 zoom,
-                properties.size_ha,
                 multiplier
               );
+
 
             layer.setRadius(
               pointStyle.radius
             );
+
 
             layer.setStyle({
               weight:
@@ -906,21 +1322,6 @@ function App() {
     );
 
 
-  // ==========================================================================
-  // POINT-SIZE INPUT
-  // ==========================================================================
-  //
-  // The native number input provides:
-  //
-  //   up arrow
-  //   down arrow
-  //   continuous change while an arrow is held
-  //
-  // Valid values are 0.01 through 10.
-  //
-  // Manual values are rounded to the nearest hundredth when committed.
-  // ==========================================================================
-
   const applyPointSize =
     useCallback(
       (rawValue) => {
@@ -929,27 +1330,30 @@ function App() {
             rawValue
           );
 
+
         if (
-          normalizedValue === null
+          normalizedValue ===
+          null
         ) {
           setPointSizeInput(
-            formatPointSize(
-              pointSize
-            )
+            String(pointSize)
           );
 
           return;
         }
 
+
         setPointSize(
           normalizedValue
         );
 
+
         setPointSizeInput(
-          formatPointSize(
+          String(
             normalizedValue
           )
         );
+
 
         updatePointStyles(
           mapZoom,
@@ -970,12 +1374,11 @@ function App() {
         const rawValue =
           event.target.value;
 
+
         setPointSizeInput(
           rawValue
         );
 
-
-        // Empty input is allowed while the user is typing.
 
         if (
           rawValue === ''
@@ -987,10 +1390,6 @@ function App() {
         const numericValue =
           Number(rawValue);
 
-
-        // Apply immediately while the browser's up/down control is being used.
-        //
-        // This is what allows continuous map resizing while an arrow is held.
 
         if (
           Number.isFinite(
@@ -1004,6 +1403,7 @@ function App() {
           setPointSize(
             numericValue
           );
+
 
           updatePointStyles(
             mapZoom,
@@ -1025,16 +1425,21 @@ function App() {
   const handleZoomChange =
     useCallback(
       (zoom) => {
-        setMapZoom(
-          zoom
-        );
+        setMapZoom(zoom);
 
-        updatePointStyles(
-          zoom,
-          pointSize
-        );
+
+        if (
+          displayMode ===
+          MODE_OVERVIEW
+        ) {
+          updatePointStyles(
+            zoom,
+            pointSize
+          );
+        }
       },
       [
+        displayMode,
         pointSize,
         updatePointStyles,
       ]
@@ -1042,30 +1447,98 @@ function App() {
 
 
   // ==========================================================================
-  // DISPLAY COUNT
+  // GEOGRAPHIC SELECTION
+  // ==========================================================================
+
+  const handleFireCentreChange =
+    useCallback(
+      (event) => {
+        setFireCentre(
+          event.target.value
+        );
+
+        // A zone cannot remain selected when its parent centre changes.
+        setFireZone('');
+      },
+      []
+    );
+
+
+  // ==========================================================================
+  // DISPLAY VALUES
   // ==========================================================================
 
   const displayedFireCount =
-    wildfires &&
+    wildfireData &&
     Number.isFinite(
       Number(
-        wildfires.returned
+        wildfireData.returned
       )
     )
       ? Number(
-          wildfires.returned
+          wildfireData.returned
         ).toLocaleString()
       : null;
 
 
+  // The Leaflet key is derived from the response that actually arrived,
+  // rather than the dropdown value that initiated the request.
+  const boundaryScopeKey =
+    boundaries
+      ? [
+          boundaries.scope?.level ||
+            'unknown',
+
+          boundaries.scope?.fireCentre ||
+            'province',
+
+          boundaries.scope?.fireZone ||
+            'all',
+        ].join('-')
+      : 'none';
+
+
+  // ==========================================================================
+  // BLACK REFERENCE BOUNDARY STYLES
+  // ==========================================================================
+
+  const centreBoundaryStyle =
+    boundaries?.scope?.level ===
+    'fireCentre'
+      ? {
+          color: '#111111',
+          weight: 3.5,
+          opacity: 0.95,
+          fillOpacity: 0,
+        }
+      : {
+          color: '#111111',
+          weight: 2,
+          opacity: 0.85,
+          fillOpacity: 0,
+        };
+
+
+  const zoneBoundaryStyle =
+    boundaries?.scope?.level ===
+    'fireZone'
+      ? {
+          color: '#111111',
+          weight: 3.5,
+          opacity: 1,
+          fillOpacity: 0,
+        }
+      : {
+          color: '#111111',
+          weight: 1.5,
+          opacity: 0.8,
+          fillOpacity: 0,
+          dashArray: '5 4',
+        };
+
+
   // ==========================================================================
   // INTERFACE
-  // ==========================================================================
-  //
-  // The sidebar and map are separate physical areas.
-  //
-  // Because the sidebar is not overlaid on the Leaflet map, interacting with
-  // any control cannot accidentally drag or zoom the map underneath it.
   // ==========================================================================
 
   return (
@@ -1074,9 +1547,7 @@ function App() {
         styles.app
       }
     >
-      {/* ================================================================== */}
-      {/* LEFT CONTROL PANEL                                                 */}
-      {/* ================================================================== */}
+      {/* LEFT SIDEBAR */}
 
       <aside
         style={
@@ -1085,12 +1556,12 @@ function App() {
       >
         <div
           style={{
-            fontSize: '16px',
+            fontSize: '17px',
             fontWeight: 'bold',
             marginBottom: '5px',
           }}
         >
-          Wildfire Filters
+          Wildfire Explorer
         </div>
 
 
@@ -1103,70 +1574,75 @@ function App() {
         >
           {
             isLoading
-              ? 'Loading statewide wildfire record...'
+              ? 'Loading wildfire data...'
               : displayedFireCount
                 ? `${displayedFireCount} fires displayed`
-                : 'Statewide wildfire overview'
+                : 'Historical wildfire data for British Columbia'
           }
         </div>
 
 
-        {/* ---------------------------------------------------------------- */}
-        {/* POINT SIZE                                                       */}
-        {/* ---------------------------------------------------------------- */}
+        {/* DISPLAY MODE */}
 
         <div
           style={
             styles.section
           }
         >
+          <div
+            style={
+              styles.sectionTitle
+            }
+          >
+            Display
+          </div>
+
+
           <label
-            htmlFor="point-size-input"
+            htmlFor="display-mode"
             style={
               styles.label
             }
           >
-            Point size
+            Display mode
           </label>
 
 
-          <input
-            id="point-size-input"
-            type="number"
-            min={
-              MIN_POINT_SIZE
-            }
-            max={
-              MAX_POINT_SIZE
-            }
-            step="0.01"
+          <select
+            id="display-mode"
             value={
-              pointSizeInput
+              displayMode
             }
-            onChange={
-              handlePointSizeChange
-            }
-            onBlur={(event) => {
-              applyPointSize(
-                event.currentTarget.value
-              );
-            }}
-            onKeyDown={(event) => {
-              if (
-                event.key ===
-                'Enter'
-              ) {
-                applyPointSize(
-                  event.currentTarget.value
-                );
+            onChange={(event) => {
+              // Prevent geometry from the previous mode appearing under
+              // the newly selected mode while its request is loading.
+              setWildfireData(null);
+              setAnnualSummary(null);
 
-                event.currentTarget.blur();
-              }
+              setDisplayMode(
+                event.target.value
+              );
             }}
             style={
               styles.field
             }
-          />
+          >
+            <option
+              value={
+                MODE_OVERVIEW
+              }
+            >
+              Historical Overview
+            </option>
+
+            <option
+              value={
+                MODE_ANNUAL
+              }
+            >
+              Annual Perimeters
+            </option>
+          </select>
 
 
           <div
@@ -1174,14 +1650,268 @@ function App() {
               styles.description
             }
           >
-            Enter a value from 0.01 to 10. Values are rounded to the nearest hundredth.
+            {
+              displayMode ===
+              MODE_OVERVIEW
+                ? 'Shows the complete matching historical record as points.'
+                : 'Shows every matching wildfire perimeter for one selected year.'
+            }
           </div>
         </div>
 
 
-        {/* ---------------------------------------------------------------- */}
-        {/* CAUSE                                                            */}
-        {/* ---------------------------------------------------------------- */}
+        {/* HISTORICAL OVERVIEW CONTROLS */}
+
+        {displayMode ===
+          MODE_OVERVIEW && (
+          <>
+            <div
+              style={
+                styles.section
+              }
+            >
+              <label
+                htmlFor="point-size-input"
+                style={
+                  styles.label
+                }
+              >
+                Point size
+              </label>
+
+
+              <input
+                id="point-size-input"
+                type="number"
+                min={
+                  MIN_POINT_SIZE
+                }
+                max={
+                  MAX_POINT_SIZE
+                }
+                step="0.01"
+                value={
+                  pointSizeInput
+                }
+                onChange={
+                  handlePointSizeChange
+                }
+                onBlur={(event) => {
+                  applyPointSize(
+                    event.currentTarget.value
+                  );
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    event.key ===
+                    'Enter'
+                  ) {
+                    applyPointSize(
+                      event.currentTarget.value
+                    );
+
+                    event.currentTarget.blur();
+                  }
+                }}
+                style={
+                  styles.field
+                }
+              />
+
+
+              <div
+                style={
+                  styles.description
+                }
+              >
+                Enter a value from 0.01 to 10. Values are rounded to the nearest hundredth.
+              </div>
+            </div>
+
+
+            <div
+              style={
+                styles.section
+              }
+            >
+              <div
+                style={
+                  styles.label
+                }
+              >
+                Fire year
+              </div>
+
+
+              <div
+                style={{
+                  display: 'flex',
+                  gap: '8px',
+                }}
+              >
+                <div
+                  style={{
+                    flex: 1,
+                  }}
+                >
+                  <label
+                    htmlFor="min-year"
+                    style={
+                      styles.subLabel
+                    }
+                  >
+                    From
+                  </label>
+
+
+                  <input
+                    id="min-year"
+                    type="number"
+                    min={
+                      MIN_FIRE_YEAR
+                    }
+                    max={
+                      MAX_FIRE_YEAR
+                    }
+                    placeholder={
+                      String(
+                        MIN_FIRE_YEAR
+                      )
+                    }
+                    value={
+                      minYear
+                    }
+                    onChange={(event) => {
+                      setMinYear(
+                        event.target.value
+                      );
+                    }}
+                    style={
+                      styles.field
+                    }
+                  />
+                </div>
+
+
+                <div
+                  style={{
+                    flex: 1,
+                  }}
+                >
+                  <label
+                    htmlFor="max-year"
+                    style={
+                      styles.subLabel
+                    }
+                  >
+                    To
+                  </label>
+
+
+                  <input
+                    id="max-year"
+                    type="number"
+                    min={
+                      MIN_FIRE_YEAR
+                    }
+                    max={
+                      MAX_FIRE_YEAR
+                    }
+                    placeholder={
+                      String(
+                        MAX_FIRE_YEAR
+                      )
+                    }
+                    value={
+                      maxYear
+                    }
+                    onChange={(event) => {
+                      setMaxYear(
+                        event.target.value
+                      );
+                    }}
+                    style={
+                      styles.field
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+
+
+        {/* ANNUAL PERIMETERS YEAR */}
+
+        {displayMode ===
+          MODE_ANNUAL && (
+          <div
+            style={
+              styles.section
+            }
+          >
+            <label
+              htmlFor="annual-year"
+              style={
+                styles.label
+              }
+            >
+              Fire year
+            </label>
+
+
+            <input
+              id="annual-year"
+              type="number"
+              min={
+                MIN_FIRE_YEAR
+              }
+              max={
+                MAX_FIRE_YEAR
+              }
+              step="1"
+              value={
+                annualYear
+              }
+              onChange={(event) => {
+                setAnnualYear(
+                  event.target.value
+                );
+              }}
+              style={
+                styles.field
+              }
+            />
+
+
+            <div
+              style={
+                styles.description
+              }
+            >
+              Select one year from {MIN_FIRE_YEAR} to {MAX_FIRE_YEAR}.
+            </div>
+          </div>
+        )}
+
+
+        <hr
+          style={
+            styles.divider
+          }
+        />
+
+
+        {/* WILDFIRE FILTERS */}
+
+        <div
+          style={
+            styles.sectionTitle
+          }
+        >
+          Wildfire filters
+        </div>
+
 
         <div
           style={
@@ -1231,108 +1961,6 @@ function App() {
         </div>
 
 
-        {/* ---------------------------------------------------------------- */}
-        {/* FIRE YEAR                                                        */}
-        {/* ---------------------------------------------------------------- */}
-
-        <div
-          style={
-            styles.section
-          }
-        >
-          <div
-            style={
-              styles.label
-            }
-          >
-            Fire year
-          </div>
-
-
-          <div
-            style={{
-              display: 'flex',
-              gap: '8px',
-            }}
-          >
-            <div
-              style={{
-                flex: 1,
-              }}
-            >
-              <label
-                htmlFor="min-year-filter"
-                style={
-                  styles.subLabel
-                }
-              >
-                From
-              </label>
-
-
-              <input
-                id="min-year-filter"
-                type="number"
-                min="1917"
-                max="2022"
-                placeholder="1917"
-                value={
-                  minYear
-                }
-                onChange={(event) => {
-                  setMinYear(
-                    event.target.value
-                  );
-                }}
-                style={
-                  styles.field
-                }
-              />
-            </div>
-
-
-            <div
-              style={{
-                flex: 1,
-              }}
-            >
-              <label
-                htmlFor="max-year-filter"
-                style={
-                  styles.subLabel
-                }
-              >
-                To
-              </label>
-
-
-              <input
-                id="max-year-filter"
-                type="number"
-                min="1917"
-                max="2022"
-                placeholder="2022"
-                value={
-                  maxYear
-                }
-                onChange={(event) => {
-                  setMaxYear(
-                    event.target.value
-                  );
-                }}
-                style={
-                  styles.field
-                }
-              />
-            </div>
-          </div>
-        </div>
-
-
-        {/* ---------------------------------------------------------------- */}
-        {/* MINIMUM FIRE SIZE                                                */}
-        {/* ---------------------------------------------------------------- */}
-
         <div
           style={
             styles.section
@@ -1369,11 +1997,115 @@ function App() {
         </div>
 
 
-        {/* ---------------------------------------------------------------- */}
-        {/* FIRE ZONE                                                        */}
-        {/* ---------------------------------------------------------------- */}
+        <div
+          style={
+            styles.section
+          }
+        >
+          <label
+            htmlFor="max-size-filter"
+            style={
+              styles.label
+            }
+          >
+            Maximum size (ha)
+          </label>
 
-        <div>
+
+          <input
+            id="max-size-filter"
+            type="number"
+            min="0"
+            step="any"
+            placeholder="No maximum"
+            value={
+              maxSize
+            }
+            onChange={(event) => {
+              setMaxSize(
+                event.target.value
+              );
+            }}
+            style={
+              styles.field
+            }
+          />
+        </div>
+
+
+        <hr
+          style={
+            styles.divider
+          }
+        />
+
+
+        {/* GEOGRAPHIC EXTENT */}
+
+        <div
+          style={
+            styles.sectionTitle
+          }
+        >
+          Geographic extent
+        </div>
+
+
+        <div
+          style={
+            styles.section
+          }
+        >
+          <label
+            htmlFor="fire-centre-filter"
+            style={
+              styles.label
+            }
+          >
+            Fire centre
+          </label>
+
+
+          <select
+            id="fire-centre-filter"
+            value={
+              fireCentre
+            }
+            onChange={
+              handleFireCentreChange
+            }
+            style={
+              styles.field
+            }
+          >
+            <option value="">
+              All
+            </option>
+
+
+            {fireCentres.map(
+              (centre) => (
+                <option
+                  key={
+                    centre
+                  }
+                  value={
+                    centre
+                  }
+                >
+                  {centre}
+                </option>
+              )
+            )}
+          </select>
+        </div>
+
+
+        <div
+          style={
+            styles.section
+          }
+        >
           <label
             htmlFor="fire-zone-filter"
             style={
@@ -1389,57 +2121,190 @@ function App() {
             value={
               fireZone
             }
+            disabled={
+              !fireCentre
+            }
             onChange={(event) => {
               setFireZone(
                 event.target.value
               );
             }}
-            style={
-              styles.field
-            }
+            style={{
+              ...styles.field,
+
+              cursor:
+                fireCentre
+                  ? 'pointer'
+                  : 'not-allowed',
+
+              opacity:
+                fireCentre
+                  ? 1
+                  : 0.6,
+            }}
           >
-            <option value="">
-              All fire zones
-            </option>
-
-
-            {fireZones.map(
-              (zone) => (
-                <option
-                  key={
-                    zone.id
-                  }
-                  value={
-                    zone.fire_zone
-                  }
-                >
-                  {zone.fire_zone}
-                  {' — '}
-                  {zone.fire_centre}
+            {!fireCentre ? (
+              <option value="">
+                Select a fire centre first
+              </option>
+            ) : (
+              <>
+                <option value="">
+                  All
                 </option>
-              )
+
+
+                {availableFireZones.map(
+                  (zone) => (
+                    <option
+                      key={
+                        zone.id
+                      }
+                      value={
+                        zone.fire_zone
+                      }
+                    >
+                      {zone.fire_zone}
+                    </option>
+                  )
+                )}
+              </>
             )}
           </select>
+        </div>
 
 
-          {fireZonesError && (
+        {fireZonesError && (
+          <div
+            style={{
+              ...styles.error,
+              marginBottom: '10px',
+            }}
+          >
+            Unable to load fire-zone reference data.
+          </div>
+        )}
+
+
+        {boundaryError && (
+          <div
+            style={{
+              ...styles.error,
+              marginBottom: '10px',
+            }}
+          >
+            Unable to load geographic boundaries.
+          </div>
+        )}
+
+
+        {/* ANNUAL SUMMARY */}
+
+        {displayMode ===
+          MODE_ANNUAL &&
+          annualSummary && (
+          <>
+            <hr
+              style={
+                styles.divider
+              }
+            />
+
+
+            <div
+              style={
+                styles.sectionTitle
+              }
+            >
+              Annual summary
+            </div>
+
+
+            <SummaryBox
+              title={
+                `${annualYear} BC total`
+              }
+              summary={
+                annualSummary.province
+              }
+            />
+
+
+            {/* A selected-extent box is only useful after geography has
+                actually been narrowed. Otherwise it duplicates BC total. */}
+
+            {(fireCentre || fireZone) && (
+              <SummaryBox
+                title={
+                  fireZone
+                    ? fireZone
+                    : fireCentre
+                }
+                summary={
+                  annualSummary.displayed
+                }
+              />
+            )}
+
+
             <div
               style={{
-                marginTop: '5px',
-                fontSize: '11px',
-                color: '#b91c1c',
+                fontSize: '12px',
+                fontWeight: 'bold',
+                marginTop: '14px',
+                marginBottom: '8px',
               }}
             >
-              Unable to load fire zones.
+              By fire centre
             </div>
-          )}
-        </div>
+
+
+            {annualSummary.byFireCentre
+              ?.filter(
+                (summary) =>
+                  summary.fireCentre
+              )
+              .map(
+                (summary) => (
+                  <SummaryBox
+                    key={
+                      summary.fireCentre
+                    }
+                    title={
+                      summary.fireCentre
+                    }
+                    summary={
+                      summary
+                    }
+                  />
+                )
+              )}
+          </>
+        )}
+
+
+        {wildfireError && (
+          <>
+            <hr
+              style={
+                styles.divider
+              }
+            />
+
+
+            <div
+              style={
+                styles.error
+              }
+            >
+              Failed to load wildfire data: {wildfireError}
+            </div>
+          </>
+        )}
       </aside>
 
 
-      {/* ================================================================== */}
-      {/* MAP                                                                */}
-      {/* ================================================================== */}
+      {/* MAP */}
 
       <div
         style={
@@ -1451,15 +2316,12 @@ function App() {
             53.7,
             -127.6,
           ]}
-
           zoom={
             INITIAL_MAP_ZOOM
           }
-
           preferCanvas={
             true
           }
-
           style={{
             width: '100%',
             height: '100%',
@@ -1478,20 +2340,21 @@ function App() {
           />
 
 
-          {wildfires && (
+          {/* HISTORICAL OVERVIEW POINTS */}
+
+          {displayMode ===
+            MODE_OVERVIEW &&
+            wildfireData && (
             <GeoJSON
               ref={
                 wildfireLayerRef
               }
-
               key={
-                geoJsonVersion
+                `overview-${wildfireVersion}`
               }
-
               data={
-                wildfires
+                wildfireData
               }
-
               pointToLayer={(
                 feature,
                 latlng
@@ -1503,7 +2366,6 @@ function App() {
                   pointSize
                 )
               }
-
               onEachFeature={
                 bindWildfirePopup
               }
@@ -1511,21 +2373,73 @@ function App() {
           )}
 
 
-          {error && (
-            <div
+          {/* ANNUAL WILDFIRE PERIMETERS */}
+
+          {displayMode ===
+            MODE_ANNUAL &&
+            wildfireData && (
+            <GeoJSON
+              key={
+                `annual-${wildfireVersion}`
+              }
+              data={
+                wildfireData
+              }
               style={{
-                position: 'absolute',
-                top: '10px',
-                left: '50px',
-                zIndex: 1000,
-                background: 'white',
-                padding: '8px 12px',
-                borderRadius: '4px',
-                boxShadow: '0 1px 5px rgba(0, 0, 0, 0.25)',
+                color: '#b91c1c',
+                weight: 1.5,
+                opacity: 0.9,
+                fillColor: '#ef4444',
+                fillOpacity: 0.28,
               }}
-            >
-              Failed to load wildfire data: {error}
-            </div>
+              onEachFeature={
+                bindWildfirePopup
+              }
+            />
+          )}
+
+
+          {/* FIRE-CENTRE REFERENCE OUTLINES
+              These are deliberately rendered after wildfire data so the
+              black extent lines remain visible above the thematic layer. */}
+
+          {boundaries?.centreBoundaries
+            ?.features?.length > 0 && (
+            <GeoJSON
+              key={
+                `centre-${boundaryScopeKey}`
+              }
+              data={
+                boundaries.centreBoundaries
+              }
+              interactive={
+                false
+              }
+              style={
+                centreBoundaryStyle
+              }
+            />
+          )}
+
+
+          {/* FIRE-ZONE REFERENCE OUTLINES */}
+
+          {boundaries?.zoneBoundaries
+            ?.features?.length > 0 && (
+            <GeoJSON
+              key={
+                `zone-${boundaryScopeKey}`
+              }
+              data={
+                boundaries.zoneBoundaries
+              }
+              interactive={
+                false
+              }
+              style={
+                zoneBoundaryStyle
+              }
+            />
           )}
         </MapContainer>
       </div>

@@ -24,6 +24,7 @@
 //   maxYear
 //   cause
 //   minSize
+//   maxSize
 //   fireCentre
 //   fireZone
 //
@@ -86,7 +87,8 @@ router.get('/', async (req, res) => {
 
         if (!/^\d{4}$/.test(minYearText)) {
             return res.status(400).json({
-                error: 'Minimum fire year must be a four-digit year.'
+                error:
+                    'Minimum fire year must be a four-digit year.'
             });
         }
 
@@ -117,7 +119,8 @@ router.get('/', async (req, res) => {
 
         if (!/^\d{4}$/.test(maxYearText)) {
             return res.status(400).json({
-                error: 'Maximum fire year must be a four-digit year.'
+                error:
+                    'Maximum fire year must be a four-digit year.'
             });
         }
 
@@ -196,6 +199,45 @@ router.get('/', async (req, res) => {
                     'Minimum fire size must be a non-negative number.'
             });
         }
+    }
+
+
+    // ------------------------------------------------------------------------
+    // MAXIMUM FIRE SIZE
+    // ------------------------------------------------------------------------
+
+    let maxSize = null;
+
+
+    if (
+        req.query.maxSize !== undefined &&
+        String(req.query.maxSize).trim() !== ''
+    ) {
+        maxSize =
+            Number(req.query.maxSize);
+
+
+        if (
+            !Number.isFinite(maxSize) ||
+            maxSize < 0
+        ) {
+            return res.status(400).json({
+                error:
+                    'Maximum fire size must be a non-negative number.'
+            });
+        }
+    }
+
+
+    if (
+        minSize !== null &&
+        maxSize !== null &&
+        minSize > maxSize
+    ) {
+        return res.status(400).json({
+            error:
+                'Minimum fire size cannot be greater than maximum fire size.'
+        });
     }
 
 
@@ -284,6 +326,15 @@ router.get('/', async (req, res) => {
 
         conditions.push(
             `f.size_ha >= $${values.length}`
+        );
+    }
+
+
+    if (maxSize !== null) {
+        values.push(maxSize);
+
+        conditions.push(
+            `f.size_ha <= $${values.length}`
         );
     }
 
@@ -377,12 +428,13 @@ router.get('/', async (req, res) => {
 
         // --------------------------------------------------------------------
         // BUILD GEOJSON
-        // ------------------------------------------------------------------------
+        // --------------------------------------------------------------------
 
         const features =
             result.rows.map(
                 (fire) => ({
-                    type: 'Feature',
+                    type:
+                        'Feature',
 
                     geometry:
                         fire.geometry,
@@ -421,7 +473,7 @@ router.get('/', async (req, res) => {
 
         // --------------------------------------------------------------------
         // RESPONSE
-        // ------------------------------------------------------------------------
+        // --------------------------------------------------------------------
 
         return res.status(200).json({
             type:
@@ -448,6 +500,9 @@ router.get('/', async (req, res) => {
 
                 minSize:
                     minSize,
+
+                maxSize:
+                    maxSize,
 
                 fireCentre:
                     fireCentre || null,
