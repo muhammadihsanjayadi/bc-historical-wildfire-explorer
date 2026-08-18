@@ -11,14 +11,12 @@
 // backend/.env.example documents the required environment variables.
 // ============================================================================
 
-
 // Load values from the local .env file into process.env.
 require('dotenv').config();
 
 
 // Import the PostgreSQL connection-pool class from node-postgres.
 const { Pool } = require('pg');
-
 
 // ============================================================================
 // 1. VALIDATE REQUIRED DATABASE SETTINGS
@@ -28,7 +26,6 @@ const { Pool } = require('pg');
 // database connection with missing configuration and receiving a less useful
 // connection error later.
 // ============================================================================
-
 const requiredDatabaseVariables = [
     'DB_HOST',
     'DB_PORT',
@@ -45,9 +42,21 @@ for (const variableName of requiredDatabaseVariables) {
     }
 }
 
+// ============================================================================
+// 2. DETERMINE WHETHER SSL/TLS IS REQUIRED
+// ============================================================================
+//
+// Local PostgreSQL does not require SSL in the current development setup.
+//
+// The hosted Neon database requires an encrypted connection. Setting
+// DB_SSL=true in the hosted backend environment enables SSL without changing
+// the local development configuration.
+// ============================================================================
+const useSsl =
+    String(process.env.DB_SSL || '').toLowerCase() === 'true';
 
 // ============================================================================
-// 2. CREATE THE POSTGRESQL CONNECTION POOL
+// 3. CREATE THE POSTGRESQL CONNECTION POOL
 // ============================================================================
 //
 // A connection pool manages reusable PostgreSQL connections for the backend.
@@ -55,7 +64,6 @@ for (const variableName of requiredDatabaseVariables) {
 // Every API route that needs database data will eventually use this same pool
 // rather than creating a completely new database connection for every request.
 // ============================================================================
-
 const pool = new Pool({
     host: process.env.DB_HOST,
 
@@ -65,12 +73,12 @@ const pool = new Pool({
 
     database: process.env.DB_NAME,
     user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD
+    password: process.env.DB_PASSWORD,
+    ssl: useSsl
 });
 
-
 // ============================================================================
-// 3. HANDLE UNEXPECTED IDLE CONNECTION ERRORS
+// 4. HANDLE UNEXPECTED IDLE CONNECTION ERRORS
 // ============================================================================
 //
 // If a pooled PostgreSQL connection encounters an unexpected error while it is
@@ -78,14 +86,12 @@ const pool = new Pool({
 //
 // Do not log database credentials or the contents of process.env.
 // ============================================================================
-
 pool.on('error', (error) => {
     console.error('Unexpected PostgreSQL pool error:', error);
 });
 
-
 // ============================================================================
-// 4. EXPORT THE POOL
+// 5. EXPORT THE POOL
 // ============================================================================
 //
 // Other backend files will be able to use:
