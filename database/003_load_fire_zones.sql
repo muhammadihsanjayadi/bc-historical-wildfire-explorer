@@ -59,8 +59,7 @@ BEGIN;
 --       -> geom
 --
 -- The raw layer stores mffrznd as a numeric field.
--- It was verified to contain whole-number zone IDs, so it is converted to
--- integer for the application table.
+-- It was verified to contain whole-number zone IDs, so it is converted to integer for the application table.
 -- ============================================================================
 
 INSERT INTO app.fire_zones (
@@ -103,8 +102,7 @@ COMMIT;
 --   missing_fire_zone      0
 --   missing_headquarters   0
 --
--- This query is read-only and is included so a clean rebuild can immediately
--- confirm that the expected fire-zone data was loaded correctly.
+-- This query is read-only and is included so a clean rebuild can immediately confirm that the expected fire-zone data was loaded correctly.
 -- ============================================================================
 
 SELECT
@@ -137,8 +135,7 @@ FROM app.fire_zones;
 -- 3. OPTIONAL ATTRIBUTE REVIEW
 -- ============================================================================
 --
--- This query provides a clean application-facing list of all fire zones and
--- their associated fire centres and headquarters.
+-- This query provides a clean application-facing list of all fire zones and their associated fire centres and headquarters.
 --
 -- It is informational only and does not modify data.
 -- ============================================================================

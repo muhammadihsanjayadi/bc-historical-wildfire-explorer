@@ -1,3 +1,5 @@
+/* Global page-level layout. Leaflet's map container ultimately fills #root, so the html/body/root chain must all have an explicit full height. */
+
 html,
 body,
 #root {

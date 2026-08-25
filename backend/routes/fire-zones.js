@@ -8,8 +8,7 @@
 // Purpose:
 //   Provide the BC wildfire-management fire zones stored in PostGIS.
 //
-// This endpoint is primarily intended to populate frontend controls such as
-// the fire-zone filter.
+// This endpoint is primarily intended to populate frontend controls such as the fire-zone filter.
 //
 // The app.fire_zones table contains 32 fire zones with:
 //
@@ -21,8 +20,7 @@
 //
 // Geometry is deliberately omitted from this endpoint for now.
 //
-// A separate map-oriented endpoint can later return fire-zone geometry when
-// the frontend actually needs to draw those polygons.
+// A separate map-oriented endpoint can later return fire-zone geometry when the frontend actually needs to draw those polygons.
 // ============================================================================
 
 
@@ -67,9 +65,7 @@ const router = express.Router();
 //         {
 //             "id": 1,
 //             "zone_id": 481,
-//             "fire_centre": "Southeast Fire Centre",
-//             "fire_zone": "Boundary Fire Zone",
-//             "headquarters": "Grand Forks"
+//             "fire_centre": "Southeast Fire Centre", "fire_zone": "Boundary Fire Zone", "headquarters": "Grand Forks"
 //         }
 //     ]
 // }
@@ -84,9 +80,8 @@ router.get('/', async (req, res) => {
         //
         // Geometry is intentionally excluded here.
         //
-        // The frontend's dropdown/filter interface only needs descriptive
-        // attributes. Avoiding polygon geometry keeps this response small and
-        // fast.
+        // The frontend's dropdown/filter interface only needs descriptive attributes.
+        // Avoiding polygon geometry keeps this response small and fast.
         // ====================================================================
 
         const query = `

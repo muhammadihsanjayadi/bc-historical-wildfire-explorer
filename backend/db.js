@@ -22,9 +22,7 @@ const { Pool } = require('pg');
 // 1. VALIDATE REQUIRED DATABASE SETTINGS
 // ============================================================================
 //
-// Failing immediately with a clear message is preferable to attempting a
-// database connection with missing configuration and receiving a less useful
-// connection error later.
+// Failing immediately with a clear message is preferable to attempting a database connection with missing configuration and receiving a less useful connection error later.
 // ============================================================================
 const requiredDatabaseVariables = [
     'DB_HOST',
@@ -48,9 +46,8 @@ for (const variableName of requiredDatabaseVariables) {
 //
 // Local PostgreSQL does not require SSL in the current development setup.
 //
-// The hosted Neon database requires an encrypted connection. Setting
-// DB_SSL=true in the hosted backend environment enables SSL without changing
-// the local development configuration.
+// The hosted Neon database requires an encrypted connection.
+// Setting DB_SSL=true in the hosted backend environment enables SSL without changing the local development configuration.
 // ============================================================================
 const useSsl =
     String(process.env.DB_SSL || '').toLowerCase() === 'true';
@@ -61,14 +58,12 @@ const useSsl =
 //
 // A connection pool manages reusable PostgreSQL connections for the backend.
 //
-// Every API route that needs database data will eventually use this same pool
-// rather than creating a completely new database connection for every request.
+// Every API route that needs database data will eventually use this same pool rather than creating a completely new database connection for every request.
 // ============================================================================
 const pool = new Pool({
     host: process.env.DB_HOST,
 
-    // Environment variables are strings, so explicitly convert the port
-    // number before passing it to node-postgres.
+    // Environment variables are strings, so explicitly convert the port number before passing it to node-postgres.
     port: Number(process.env.DB_PORT),
 
     database: process.env.DB_NAME,
@@ -81,8 +76,7 @@ const pool = new Pool({
 // 4. HANDLE UNEXPECTED IDLE CONNECTION ERRORS
 // ============================================================================
 //
-// If a pooled PostgreSQL connection encounters an unexpected error while it is
-// sitting idle, log the error so the failure is visible during development.
+// If a pooled PostgreSQL connection encounters an unexpected error while it is sitting idle, log the error so the failure is visible during development.
 //
 // Do not log database credentials or the contents of process.env.
 // ============================================================================

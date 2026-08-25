@@ -6,8 +6,7 @@
 //   /api/fires
 //
 // Purpose:
-//   Provide historical wildfire records from PostgreSQL to the web
-//   application.
+//   Provide historical wildfire records from PostgreSQL to the web application.
 //
 // Initial capabilities:
 //
@@ -22,19 +21,16 @@
 //
 // Important spatial design:
 //
-//   Fire-zone filtering uses app.fire_zone_membership rather than assigning
-//   every wildfire to only one zone.
+//   Fire-zone filtering uses app.fire_zone_membership rather than assigning every wildfire to only one zone.
 //
-//   Therefore, if a wildfire genuinely overlaps multiple fire zones, it will
-//   appear when filtering for ANY of those overlapping zones.
+//   Therefore, if a wildfire genuinely overlaps multiple fire zones, it will appear when filtering for ANY of those overlapping zones.
 //
 //   The primary zone is still returned as descriptive information.
 //
 // Geometry is deliberately omitted from this endpoint for now.
 //
-//   Wildfire polygons can be large and complex. We will design a dedicated
-//   map-data strategy later rather than unnecessarily transferring complete
-//   geometries with every ordinary attribute request.
+//   Wildfire polygons can be large and complex.
+//   We will design a dedicated map-data strategy later rather than unnecessarily transferring complete geometries with every ordinary attribute request.
 // ============================================================================
 
 
@@ -56,13 +52,11 @@ const router = express.Router();
 // ============================================================================
 
 
-// Default number of records returned when the request does not specify a
-// limit.
+// Default number of records returned when the request does not specify a limit.
 const DEFAULT_LIMIT = 100;
 
 
-// Prevent one request from accidentally returning the complete wildfire
-// dataset.
+// Prevent one request from accidentally returning the complete wildfire dataset.
 //
 // The frontend can request additional records using pagination.
 const MAX_LIMIT = 500;
@@ -72,9 +66,8 @@ const MAX_LIMIT = 500;
 //
 // We do NOT insert arbitrary user-provided column names into SQL.
 //
-// Unlike normal filter values, SQL identifiers cannot be safely represented by
-// PostgreSQL placeholders such as $1 or $2. A fixed whitelist is therefore
-// used for sorting.
+// Unlike normal filter values, SQL identifiers cannot be safely represented by PostgreSQL placeholders such as $1 or $2.
+// A fixed whitelist is therefore used for sorting.
 const SORT_COLUMNS = {
     year: 'f.fire_year',
     size: 'f.size_ha',
@@ -159,7 +152,8 @@ router.get('/', async (req, res) => {
     try {
 
         // ====================================================================
-        // 2A. READ REQUEST PARAMETERS
+        // 2A.
+        // READ REQUEST PARAMETERS
         // ====================================================================
 
         const {
@@ -183,7 +177,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2B. VALIDATE SORTING
+        // 2B.
+        // VALIDATE SORTING
         // ====================================================================
 
         if (!Object.prototype.hasOwnProperty.call(SORT_COLUMNS, sort)) {
@@ -209,7 +204,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2C. VALIDATE PAGINATION
+        // 2C.
+        // VALIDATE PAGINATION
         // ====================================================================
 
         const parsedLimit = Number(limit);
@@ -239,7 +235,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2D. BUILD PARAMETERIZED FILTERS
+        // 2D.
+        // BUILD PARAMETERIZED FILTERS
         // ====================================================================
         //
         // Filter values are never concatenated directly into SQL.
@@ -252,13 +249,11 @@ router.get('/', async (req, res) => {
         //
         // and the actual values are supplied separately to pool.query().
         //
-        // This is important for security and also keeps query construction
-        // predictable.
+        // This is important for security and also keeps query construction predictable.
         // ====================================================================
 
 
-        // Every ordinary application request is restricted to the records
-        // established as belonging to the BC application scope.
+        // Every ordinary application request is restricted to the records established as belonging to the BC application scope.
         const conditions = [
             'f.within_bc IS TRUE'
         ];
@@ -268,8 +263,7 @@ router.get('/', async (req, res) => {
         const values = [];
 
 
-        // Add one value to the query parameter array and return its PostgreSQL
-        // placeholder.
+        // Add one value to the query parameter array and return its PostgreSQL placeholder.
         //
         // Example:
         //
@@ -284,7 +278,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2E. YEAR FILTERS
+        // 2E.
+        // YEAR FILTERS
         // ====================================================================
 
         let parsedMinYear;
@@ -325,8 +320,7 @@ router.get('/', async (req, res) => {
         }
 
 
-        // If the user supplied both boundaries, make sure the range itself is
-        // logically valid.
+        // If the user supplied both boundaries, make sure the range itself is logically valid.
         if (
             parsedMinYear !== undefined &&
             parsedMaxYear !== undefined &&
@@ -339,7 +333,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2F. FIRE-CAUSE FILTER
+        // 2F.
+        // FIRE-CAUSE FILTER
         // ====================================================================
 
         if (cause !== undefined) {
@@ -359,7 +354,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2G. FIRE-SIZE FILTERS
+        // 2G.
+        // FIRE-SIZE FILTERS
         // ====================================================================
 
         let parsedMinSize;
@@ -419,25 +415,21 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2H. FIRE-ZONE FILTER
+        // 2H.
+        // FIRE-ZONE FILTER
         // ====================================================================
         //
-        // app.fire_zone_membership contains EVERY genuine positive-area
-        // wildfire/fire-zone overlap.
+        // app.fire_zone_membership contains EVERY genuine positive-area wildfire/fire-zone overlap.
         //
-        // We use EXISTS instead of directly joining the membership table into
-        // the main result.
+        // We use EXISTS instead of directly joining the membership table into the main result.
         //
         // This has two important benefits:
         //
-        //   1. A wildfire matching the selected zone appears once rather than
-        //      producing duplicate result rows.
+        //   1. A wildfire matching the selected zone appears once rather than producing duplicate result rows.
         //
         //   2. The filter respects the many-to-many spatial relationship.
         //
-        // A fire therefore matches the selected zone whenever it genuinely
-        // overlaps that zone, regardless of whether that zone is its primary
-        // zone.
+        // A fire therefore matches the selected zone whenever it genuinely overlaps that zone, regardless of whether that zone is its primary zone.
         // ====================================================================
 
         if (fireZone !== undefined) {
@@ -463,21 +455,21 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2I. BUILD THE FINAL WHERE CLAUSE
+        // 2I.
+        // BUILD THE FINAL WHERE CLAUSE
         // ====================================================================
 
         const whereClause = conditions.join('\nAND ');
 
 
         // ====================================================================
-        // 2J. COUNT ALL MATCHING RECORDS
+        // 2J.
+        // COUNT ALL MATCHING RECORDS
         // ====================================================================
         //
         // This count is calculated BEFORE pagination.
         //
-        // The frontend can therefore know the complete number of records that
-        // satisfy the active filters even when only one page is being
-        // returned.
+        // The frontend can therefore know the complete number of records that satisfy the active filters even when only one page is being returned.
         // ====================================================================
 
         const countQuery = `
@@ -500,7 +492,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2K. PREPARE SORTING
+        // 2K.
+        // PREPARE SORTING
         // ====================================================================
 
         const sortColumn = SORT_COLUMNS[sort];
@@ -513,13 +506,13 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2L. ADD PAGINATION PARAMETERS
+        // 2L.
+        // ADD PAGINATION PARAMETERS
         // ====================================================================
         //
         // These are added only after the count query has already executed.
         //
-        // This allows the same filter parameter array to be reused and then
-        // extended for the paginated data request.
+        // This allows the same filter parameter array to be reused and then extended for the paginated data request.
         // ====================================================================
 
         const limitPlaceholder = addValue(parsedLimit);
@@ -527,11 +520,11 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2M. BUILD THE DATA QUERY
+        // 2M.
+        // BUILD THE DATA QUERY
         // ====================================================================
         //
-        // The endpoint returns useful descriptive attributes but deliberately
-        // omits polygon geometry.
+        // The endpoint returns useful descriptive attributes but deliberately omits polygon geometry.
         //
         // The primary fire zone is included for display purposes.
         //
@@ -590,7 +583,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2N. RETURN THE API RESPONSE
+        // 2N.
+        // RETURN THE API RESPONSE
         // ====================================================================
 
         res.status(200).json({
@@ -601,8 +595,7 @@ router.get('/', async (req, res) => {
         });
     } catch (error) {
 
-        // Log the database/application error on the backend for development
-        // diagnostics.
+        // Log the database/application error on the backend for development diagnostics.
         console.error(
             'Failed to retrieve historical fires:',
             error.message

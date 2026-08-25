@@ -6,8 +6,7 @@
 //   /api/populated-places
 //
 // Purpose:
-//   Provide BC populated-place information from the cleaned
-//   app.populated_places PostGIS table.
+//   Provide BC populated-place information from the cleaned app.populated_places PostGIS table.
 //
 // Current capabilities:
 //
@@ -31,8 +30,8 @@
 //
 //   Returned longitude and latitude values are transformed to EPSG:4326.
 //
-// Full PostGIS geometry is deliberately not returned here. The frontend only
-// needs descriptive attributes and coordinates for search/location features.
+// Full PostGIS geometry is deliberately not returned here.
+// The frontend only needs descriptive attributes and coordinates for search/location features.
 // ============================================================================
 
 
@@ -72,8 +71,7 @@ const MAX_NEAREST_LIMIT = 25;
 
 // The application intentionally contains only these two broad place classes.
 //
-// Keeping the accepted values explicit prevents accidental or meaningless
-// frontend filter values.
+// Keeping the accepted values explicit prevents accidental or meaningless frontend filter values.
 const ALLOWED_PLACE_CLASSES = [
     'Municipality',
     'Community'
@@ -161,7 +159,8 @@ router.get('/', async (req, res) => {
     try {
 
         // ====================================================================
-        // 2A. READ QUERY PARAMETERS
+        // 2A.
+        // READ QUERY PARAMETERS
         // ====================================================================
 
         const {
@@ -173,7 +172,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2B. VALIDATE PAGINATION
+        // 2B.
+        // VALIDATE PAGINATION
         // ====================================================================
 
         const parsedLimit = Number(limit);
@@ -203,7 +203,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2C. VALIDATE PLACE CLASS
+        // 2C.
+        // VALIDATE PLACE CLASS
         // ====================================================================
 
         if (
@@ -218,14 +219,13 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2D. VALIDATE SEARCH TEXT
+        // 2D.
+        // VALIDATE SEARCH TEXT
         // ====================================================================
         //
-        // Empty search strings are treated as though no search parameter was
-        // supplied.
+        // Empty search strings are treated as though no search parameter was supplied.
         //
-        // A maximum length is enforced so the API does not accept arbitrarily
-        // large search strings.
+        // A maximum length is enforced so the API does not accept arbitrarily large search strings.
         // ====================================================================
 
         let normalizedSearch;
@@ -253,11 +253,11 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2E. BUILD PARAMETERIZED FILTERS
+        // 2E.
+        // BUILD PARAMETERIZED FILTERS
         // ====================================================================
         //
-        // All values supplied by the client are sent to PostgreSQL through
-        // placeholders such as:
+        // All values supplied by the client are sent to PostgreSQL through placeholders such as:
         //
         //   $1
         //   $2
@@ -272,8 +272,7 @@ router.get('/', async (req, res) => {
 
         // Helper function:
         //
-        // Store a value and return the PostgreSQL placeholder corresponding
-        // to its position in the array.
+        // Store a value and return the PostgreSQL placeholder corresponding to its position in the array.
         function addValue(value) {
             values.push(value);
 
@@ -281,8 +280,7 @@ router.get('/', async (req, res) => {
         }
 
 
-        // Keep the placeholder used by the place-name search because it will
-        // also be reused later to improve result ordering.
+        // Keep the placeholder used by the place-name search because it will also be reused later to improve result ordering.
         let searchPlaceholder;
 
 
@@ -331,13 +329,13 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2F. COUNT ALL MATCHING PLACES
+        // 2F.
+        // COUNT ALL MATCHING PLACES
         // ====================================================================
         //
         // This occurs before LIMIT/OFFSET are applied.
         //
-        // The frontend can therefore know the complete number of matches even
-        // when only one page of results is returned.
+        // The frontend can therefore know the complete number of matches even when only one page of results is returned.
         // ====================================================================
 
         const countQuery = `
@@ -360,7 +358,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2G. PREPARE RESULT ORDERING
+        // 2G.
+        // PREPARE RESULT ORDERING
         // ====================================================================
         //
         // When the user supplied search text, useful matches are ranked:
@@ -412,7 +411,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2H. ADD PAGINATION VALUES
+        // 2H.
+        // ADD PAGINATION VALUES
         // ====================================================================
 
         const limitPlaceholder = addValue(parsedLimit);
@@ -420,20 +420,18 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2I. QUERY PLACE ATTRIBUTES
+        // 2I.
+        // QUERY PLACE ATTRIBUTES
         // ====================================================================
         //
-        // app.populated_places geometry is stored in EPSG:3005 because that
-        // projected CRS is appropriate for BC spatial analysis.
+        // app.populated_places geometry is stored in EPSG:3005 because that projected CRS is appropriate for BC spatial analysis.
         //
-        // Browser mapping libraries generally work with longitude/latitude,
-        // so each point is transformed to EPSG:4326 before extracting:
+        // Browser mapping libraries generally work with longitude/latitude, so each point is transformed to EPSG:4326 before extracting:
         //
         //   longitude = ST_X(...)
         //   latitude  = ST_Y(...)
         //
-        // We return coordinates rather than full GeoJSON geometry here because
-        // this endpoint is designed primarily for search and location lookup.
+        // We return coordinates rather than full GeoJSON geometry here because this endpoint is designed primarily for search and location lookup.
         // ====================================================================
 
         const dataQuery = `
@@ -483,7 +481,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2J. RETURN RESPONSE
+        // 2J.
+        // RETURN RESPONSE
         // ====================================================================
 
         res.status(200).json({
@@ -564,25 +563,23 @@ router.get('/', async (req, res) => {
 //
 //   EPSG:3005
 //
-// so distance calculations use the same projected CRS as the application
-// spatial tables.
+// so distance calculations use the same projected CRS as the application spatial tables.
 //
 // The PostGIS:
 //
 //   <->
 //
-// operator performs nearest-neighbour ordering and can use the GiST spatial
-// index already created on app.populated_places.geom.
+// operator performs nearest-neighbour ordering and can use the GiST spatial index already created on app.populated_places.geom.
 //
-// Exact planar distance is then calculated with ST_Distance and converted from
-// metres to kilometres.
+// Exact planar distance is then calculated with ST_Distance and converted from metres to kilometres.
 // ============================================================================
 
 router.get('/nearest', async (req, res) => {
     try {
 
         // ====================================================================
-        // 3A. READ PARAMETERS
+        // 3A.
+        // READ PARAMETERS
         // ====================================================================
 
         const {
@@ -594,7 +591,8 @@ router.get('/nearest', async (req, res) => {
 
 
         // ====================================================================
-        // 3B. REQUIRE COORDINATES
+        // 3B.
+        // REQUIRE COORDINATES
         // ====================================================================
 
         if (
@@ -613,7 +611,8 @@ router.get('/nearest', async (req, res) => {
 
 
         // ====================================================================
-        // 3C. VALIDATE COORDINATES
+        // 3C.
+        // VALIDATE COORDINATES
         // ====================================================================
 
         if (
@@ -641,7 +640,8 @@ router.get('/nearest', async (req, res) => {
 
 
         // ====================================================================
-        // 3D. VALIDATE PLACE CLASS
+        // 3D.
+        // VALIDATE PLACE CLASS
         // ====================================================================
 
         if (
@@ -656,7 +656,8 @@ router.get('/nearest', async (req, res) => {
 
 
         // ====================================================================
-        // 3E. VALIDATE LIMIT
+        // 3E.
+        // VALIDATE LIMIT
         // ====================================================================
 
         const parsedLimit = Number(limit);
@@ -675,7 +676,8 @@ router.get('/nearest', async (req, res) => {
 
 
         // ====================================================================
-        // 3F. BUILD QUERY PARAMETERS
+        // 3F.
+        // BUILD QUERY PARAMETERS
         // ====================================================================
         //
         // PostgreSQL's ST_MakePoint expects:
@@ -704,8 +706,7 @@ router.get('/nearest', async (req, res) => {
         }
 
 
-        // The LIMIT placeholder changes depending on whether placeClass added
-        // a third query value.
+        // The LIMIT placeholder changes depending on whether placeClass added a third query value.
         values.push(parsedLimit);
 
 
@@ -713,7 +714,8 @@ router.get('/nearest', async (req, res) => {
 
 
         // ====================================================================
-        // 3G. FIND NEAREST POPULATED PLACES
+        // 3G.
+        // FIND NEAREST POPULATED PLACES
         // ====================================================================
         //
         // query_point:
@@ -802,7 +804,8 @@ router.get('/nearest', async (req, res) => {
 
 
         // ====================================================================
-        // 3H. RETURN RESPONSE
+        // 3H.
+        // RETURN RESPONSE
         // ====================================================================
 
         res.status(200).json({

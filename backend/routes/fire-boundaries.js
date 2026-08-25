@@ -8,8 +8,7 @@
 //
 // Purpose:
 //
-//   Provide geographic reference boundaries for the currently selected
-//   wildfire-management extent.
+//   Provide geographic reference boundaries for the currently selected wildfire-management extent.
 //
 // Display hierarchy:
 //
@@ -23,11 +22,9 @@
 //   Fire centre + fire zone selected
 //       -> return only the selected fire-zone boundary
 //
-// Fire-centre geometry is derived by dissolving the fire-zone polygons that
-// belong to each centre.
+// Fire-centre geometry is derived by dissolving the fire-zone polygons that belong to each centre.
 //
-// All source geometry is stored in EPSG:3005 and transformed to EPSG:4326
-// before being returned to Leaflet.
+// All source geometry is stored in EPSG:3005 and transformed to EPSG:4326 before being returned to Leaflet.
 // ============================================================================
 
 

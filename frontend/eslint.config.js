@@ -4,6 +4,8 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
+// ESLint checks the frontend JavaScript/JSX for common errors and enforces React Hooks/React Refresh rules.
+// The generated production folder is ignored.
 export default defineConfig([
   globalIgnores(['dist']),
   {

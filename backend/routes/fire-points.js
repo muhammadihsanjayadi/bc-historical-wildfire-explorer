@@ -8,8 +8,7 @@
 //
 // Purpose:
 //
-//   Return the complete matching historical wildfire record as representative
-//   points for Historical Overview mode.
+//   Return the complete matching historical wildfire record as representative points for Historical Overview mode.
 //
 // Important behaviour:
 //
@@ -39,8 +38,7 @@
 //   Selected fire zone
 //       -> fires in that zone
 //
-// The backend still accepts fireCentre and fireZone independently so the API
-// remains flexible.
+// The backend still accepts fireCentre and fireZone independently so the API remains flexible.
 // ============================================================================
 
 
@@ -374,11 +372,9 @@ router.get('/', async (req, res) => {
         // QUERY MATCHING FIRES
         // --------------------------------------------------------------------
         //
-        // ST_PointOnSurface() creates one representative point guaranteed to
-        // lie on the wildfire geometry.
+        // ST_PointOnSurface() creates one representative point guaranteed to lie on the wildfire geometry.
         //
-        // The source geometry is EPSG:3005 and is transformed to EPSG:4326
-        // for Leaflet.
+        // The source geometry is EPSG:3005 and is transformed to EPSG:4326 for Leaflet.
 
         const result =
             await pool.query(

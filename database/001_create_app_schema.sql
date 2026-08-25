@@ -3,19 +3,18 @@
 -- 001_create_app_schema.sql
 --
 -- Purpose:
---   Create the cleaned, application-facing PostGIS schema used by the
---   BC Historical Wildfire Explorer.
+--   Create the cleaned, application-facing PostGIS schema used by the BC Historical Wildfire Explorer.
 --
 -- Important:
---   This script creates STRUCTURE only. It does not load or transform source
---   data. Data-loading and preprocessing logic will be stored in later scripts.
+--   This script creates STRUCTURE only.
+--   It does not load or transform source data.
+--   Data-loading and preprocessing logic will be stored in later scripts.
 --
 -- Prerequisite:
 --   PostGIS must already be enabled in the target PostgreSQL database.
 --
 -- Coordinate reference system:
---   All application-layer geometry is stored in EPSG:3005
---   (NAD83 / BC Albers).
+--   All application-layer geometry is stored in EPSG:3005 (NAD83 / BC Albers).
 --
 -- Design principle:
 --   Source datasets remain untouched in the "raw" schema.
@@ -56,13 +55,11 @@ CREATE SCHEMA IF NOT EXISTS app;
 --     Includes Gazetteer feature type:
 --       - Community
 --
--- "Community" is kept as the Gazetteer's source classification and is not
--- described in the application as necessarily "unincorporated", because the
--- Gazetteer contains community points within incorporated municipalities.
+-- "Community" is kept as the Gazetteer's source classification rather than being described as necessarily "unincorporated".
+-- The Gazetteer contains Community points within incorporated municipalities.
 --
--- These are representative POINT locations, not municipal/community boundary
--- polygons. Distances involving these records therefore refer to the Gazetteer
--- point itself.
+-- These are representative POINT locations, not municipal/community boundary polygons.
+-- Distances involving these records therefore refer to the Gazetteer point itself.
 -- ============================================================================
 
 CREATE TABLE app.populated_places (
@@ -87,12 +84,10 @@ CREATE TABLE app.populated_places (
     feature_type_code   integer,
 
     -- Gazetteer source geometry is EPSG:4326.
-    -- During preprocessing it is transformed to EPSG:3005 so distance
-    -- calculations are performed in a projected CRS appropriate for BC.
+    -- During preprocessing it is transformed to EPSG:3005 so distance calculations are performed in a projected CRS appropriate for BC.
     geom                geometry(Point, 3005) NOT NULL,
 
-    -- Prevent unexpected place-class values from entering the application
-    -- table while still preserving the more detailed feature_type separately.
+    -- Prevent unexpected place-class values from entering the application table while still preserving the more detailed feature_type separately.
     CONSTRAINT populated_places_place_class_check
         CHECK (place_class IN ('Municipality', 'Community'))
 );
@@ -121,8 +116,7 @@ USING GIST (geom);
 --   - fire zone
 --   - headquarters
 --
--- Source geometry is already EPSG:3005, so no reprojection is required when
--- loading the application layer.
+-- Source geometry is already EPSG:3005, so no reprojection is required when loading the application layer.
 -- ============================================================================
 
 CREATE TABLE app.fire_zones (
@@ -204,8 +198,7 @@ USING GIST (geom);
 --     FALSE:
 --       source record lies outside the V1 BC application scope.
 --
---     The application currently retains all source records in this table for
---     traceability, while normal V1 queries use:
+--     The application currently retains all source records in this table for traceability, while normal V1 queries use:
 --
 --       WHERE within_bc IS TRUE
 -- ============================================================================
@@ -250,9 +243,7 @@ CREATE TABLE app.historical_fires (
 
     -- Whether the record is included in the V1 BC application scope.
     --
-    -- This remains nullable at table-creation time because the value is
-    -- calculated during preprocessing after the source fire geometries have
-    -- been loaded.
+    -- This remains nullable at table-creation time because the value is calculated during preprocessing after the source fire geometries have been loaded.
     within_bc       boolean
 );
 
@@ -294,8 +285,7 @@ ON app.historical_fires (size_ha);
 -- Many-to-many relationship between historical fires and BC fire zones.
 --
 -- A single wildfire polygon can cross one or more fire-zone boundaries.
--- Therefore, storing only one zone directly on historical_fires would lose
--- real spatial information.
+-- Therefore, storing only one zone directly on historical_fires would lose real spatial information.
 --
 -- Instead, every positive-area fire-zone overlap receives one row here.
 --
@@ -311,8 +301,7 @@ ON app.historical_fires (size_ha);
 --     -> display the PRIMARY fire zone.
 --
 --   Fire-zone filtering
---     -> return ANY fire that genuinely overlaps the selected zone,
---        even when that zone is not the fire's primary zone.
+--     -> return ANY fire that genuinely overlaps the selected zone, even when that zone is not the fire's primary zone.
 --
 -- Primary zone:
 --   The zone containing the largest mapped area of the wildfire polygon.
@@ -322,8 +311,7 @@ ON app.historical_fires (size_ha);
 --
 -- overlap_pct:
 --   Intersection area divided by the mapped wildfire polygon area.
---   This deliberately uses geometry-derived area rather than source size_ha
---   so numerator and denominator are spatially consistent.
+--   This deliberately uses geometry-derived area rather than source size_ha so numerator and denominator are spatially consistent.
 -- ============================================================================
 
 CREATE TABLE app.fire_zone_membership (

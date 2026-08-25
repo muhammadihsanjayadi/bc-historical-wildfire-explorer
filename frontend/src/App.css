@@ -1,3 +1,5 @@
+/* Legacy Vite starter styles retained in the repository. This file is currently not imported by main.jsx or App.jsx, so these rules do not affect the app. */
+
 .counter {
   font-size: 16px;
   padding: 5px 10px;

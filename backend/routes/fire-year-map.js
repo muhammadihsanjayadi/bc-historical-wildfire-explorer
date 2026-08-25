@@ -6,9 +6,8 @@
 //
 //   GET /api/fire-year-map?year=2021
 //
-// Annual Perimeters mode returns every matching wildfire polygon for one
-// selected year. The returned feature set does not depend on map zoom or
-// viewport.
+// Annual Perimeters mode returns every matching wildfire polygon for one selected year.
+// The returned feature set does not depend on map zoom or viewport.
 //
 // Optional filters:
 //
@@ -27,11 +26,9 @@
 //       Equivalent totals grouped by fire centre.
 //
 //   displayed
-//       Totals for the polygons actually displayed after geographic filters
-//       are also applied.
+//       Totals for the polygons actually displayed after geographic filters are also applied.
 //
-// Perimeter statistics are calculated from the original EPSG:3005 geometry,
-// not from the simplified GeoJSON sent to the browser.
+// Perimeter statistics are calculated from the original EPSG:3005 geometry, not from the simplified GeoJSON sent to the browser.
 // ============================================================================
 
 
@@ -208,11 +205,9 @@ router.get('/', async (req, res) => {
     // SIZE RANGE
     // ------------------------------------------------------------------------
     //
-    // When both size limits are active, the maximum must not be smaller than
-    // the minimum.
+    // When both size limits are active, the maximum must not be smaller than the minimum.
     //
-    // Equal values are allowed so users can intentionally target one exact
-    // recorded fire-size value.
+    // Equal values are allowed so users can intentionally target one exact recorded fire-size value.
     // ------------------------------------------------------------------------
 
     if (
@@ -275,19 +270,15 @@ router.get('/', async (req, res) => {
     //
     // These filters define the BC-wide annual statistics.
     //
-    // Geographic filters are deliberately added later so province and
-    // per-centre statistics remain available even when the displayed map has
-    // been narrowed to one centre or zone.
+    // Geographic filters are deliberately added later so province and per-centre statistics remain available even when the displayed map has been narrowed to one centre or zone.
     //
     // A historical fire must also have a primary BC fire-zone membership.
     //
-    // Investigation of the complete historical dataset found ten records
-    // without a primary fire-zone membership. Exact polygon tests confirmed
-    // that all ten are completely outside British Columbia.
+    // Investigation of the complete historical dataset found ten records without a primary fire-zone membership.
+    // Exact polygon tests confirmed that all ten are completely outside British Columbia.
     //
-    // Requiring a primary membership therefore provides a lightweight way to
-    // exclude those outside-BC records without dynamically intersecting every
-    // wildfire polygon with the detailed BC boundary during each request.
+    // Requiring a primary membership therefore provides a lightweight way to exclude those outside-BC records.
+    // This avoids dynamically intersecting every wildfire polygon with the detailed BC boundary during each request.
     // ========================================================================
 
     const baseConditions = [
@@ -399,8 +390,7 @@ router.get('/', async (req, res) => {
         // MAP FEATURES
         // ====================================================================
         //
-        // A fixed 10-metre topology-preserving simplification reduces browser
-        // load while keeping the geometry stable at every map zoom level.
+        // A fixed 10-metre topology-preserving simplification reduces browser load while keeping the geometry stable at every map zoom level.
         //
         // Statistical calculations below use the original geometry instead.
         // ====================================================================
@@ -505,8 +495,7 @@ router.get('/', async (req, res) => {
         //
         // EPSG:3005 uses metres.
         //
-        // ST_Perimeter therefore produces metres and is divided by 1,000 to
-        // return kilometres.
+        // ST_Perimeter therefore produces metres and is divided by 1,000 to return kilometres.
         //
         // totalAreaHa uses the recorded wildfire size_ha attribute.
         // ====================================================================
@@ -596,8 +585,7 @@ router.get('/', async (req, res) => {
         // CURRENTLY DISPLAYED STATISTICS
         // ====================================================================
         //
-        // These use the complete active filter set, including Fire Centre and
-        // Fire Zone.
+        // These use the complete active filter set, including Fire Centre and Fire Zone.
         // ====================================================================
 
         const displayedResult =

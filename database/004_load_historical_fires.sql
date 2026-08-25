@@ -3,9 +3,7 @@
 -- 004_load_historical_fires.sql
 --
 -- Purpose:
---   Populate app.historical_fires from the raw historical wildfire perimeter
---   dataset and reproduce the cleaning decisions established during
---   development.
+--   Populate app.historical_fires from the raw historical wildfire perimeter dataset and reproduce the cleaning decisions established during development.
 --
 -- Expected source:
 --   raw.h_fire_ply_polygon
@@ -46,15 +44,13 @@
 --   001_create_app_schema.sql
 --   003_load_fire_zones.sql
 --
--- The fire-zone layer is required because V1 BC inclusion is determined
--- using positive-area overlap with mapped BC fire-zone coverage.
+-- The fire-zone layer is required because V1 BC inclusion is determined using positive-area overlap with mapped BC fire-zone coverage.
 --
 -- IMPORTANT DATA-PRESERVATION PRINCIPLE:
 --
 --   The raw source table is NEVER modified.
 --
---   Any normalization or geometry repair occurs only while records are copied
---   into the application-facing app.historical_fires table.
+--   Any normalization or geometry repair occurs only while records are copied into the application-facing app.historical_fires table.
 -- ============================================================================
 
 
@@ -102,8 +98,7 @@ BEGIN;
 -- ------------------
 --
 -- fire_year is stored in the raw shapefile import as double precision.
--- All verified values represent whole years, so the application converts the
--- field to integer.
+-- All verified values represent whole years, so the application converts the field to integer.
 --
 --
 -- DATE NORMALIZATION
@@ -122,11 +117,9 @@ BEGIN;
 --      935 records used the 14-character YYYYMMDDHHMMSS form.
 --        2 records were NULL.
 --
--- The first eight characters therefore contain the calendar date for every
--- non-null value.
+-- The first eight characters therefore contain the calendar date for every non-null value.
 --
--- TO_DATE(LEFT(fire_date, 8), 'YYYYMMDD') converts that portion to a real
--- PostgreSQL DATE.
+-- TO_DATE(LEFT(fire_date, 8), 'YYYYMMDD') converts that portion to a real PostgreSQL DATE.
 --
 --
 -- GEOMETRY REPAIR
@@ -146,11 +139,9 @@ BEGIN;
 --
 -- ST_MakeValid() resolves the invalid topology.
 --
--- ST_CollectionExtract(..., 3) retains only polygonal components if
--- ST_MakeValid() produces a geometry collection.
+-- ST_CollectionExtract(..., 3) retains only polygonal components if ST_MakeValid() produces a geometry collection.
 --
--- ST_Multi() ensures the final application geometry conforms to the
--- geometry(MultiPolygon, 3005) column definition.
+-- ST_Multi() ensures the final application geometry conforms to the geometry(MultiPolygon, 3005) column definition.
 --
 -- Development validation showed only negligible mapped-area changes:
 --
@@ -178,8 +169,7 @@ INSERT INTO app.historical_fires (
 SELECT
     gid AS source_gid,
 
-    -- Keep fire numbers as text because alphabetic characters occur in
-    -- legitimate source identifiers.
+    -- Keep fire numbers as text because alphabetic characters occur in legitimate source identifiers.
     fire_no AS fire_number,
 
     firelabel AS fire_label,
@@ -273,14 +263,11 @@ FROM app.historical_fires;
 -- 3. CLASSIFY RECORDS FOR THE V1 BC APPLICATION SCOPE
 -- ============================================================================
 --
--- During development, an initial attempt used the imported terrestrial BC
--- boundary as the sole inclusion test.
+-- During development, an initial attempt used the imported terrestrial BC boundary as the sole inclusion test.
 --
 -- That approach was rejected.
 --
--- Seven legitimate coastal/island wildfire records fell just outside that
--- particular terrestrial boundary geometry while still overlapping official
--- BC fire-zone polygons.
+-- Seven legitimate coastal/island wildfire records fell just outside that particular terrestrial boundary geometry while still overlapping official BC fire-zone polygons.
 --
 -- Examples were only metres from that boundary and included records in:
 --
@@ -290,8 +277,7 @@ FROM app.historical_fires;
 --   Fraser Fire Zone
 --   Mid Island Fire Zone
 --
--- The application therefore uses positive-area overlap with BC FIRE-ZONE
--- COVERAGE as the practical V1 inclusion rule.
+-- The application therefore uses positive-area overlap with BC FIRE-ZONE COVERAGE as the practical V1 inclusion rule.
 --
 -- This classification produced:
 --
@@ -299,8 +285,7 @@ FROM app.historical_fires;
 --   within_bc = FALSE        10
 --
 -- The ten FALSE records were separately inspected during development.
--- They do not overlap any mapped fire zone and lie outside the application's
--- BC spatial scope.
+-- They do not overlap any mapped fire zone and lie outside the application's BC spatial scope.
 --
 --
 -- WHY ST_RELATE?
@@ -320,20 +305,19 @@ FROM app.historical_fires;
 --
 -- asks whether the INTERIORS of the two polygon geometries intersect.
 --
--- For polygon-to-polygon data, this provides the positive-area relationship
--- required here without constructing every intersection geometry.
+-- For polygon-to-polygon data, this provides the positive-area relationship required here without constructing every intersection geometry.
 --
 -- The bounding-box condition:
 --
 --   f.geom && z.geom
 --
--- allows PostGIS to use the spatial indexes to eliminate obvious
--- non-candidates before performing the more precise topological test.
+-- allows PostGIS to use the spatial indexes to eliminate obvious non-candidates before performing the more precise topological test.
 -- ============================================================================
 
 
 -- --------------------------------------------------------------------------
--- 3A. Mark fires covered by at least one BC fire-zone polygon as TRUE.
+-- 3A.
+-- Mark fires covered by at least one BC fire-zone polygon as TRUE.
 -- --------------------------------------------------------------------------
 
 UPDATE app.historical_fires AS f
@@ -356,9 +340,8 @@ WHERE EXISTS (
 
 
 -- --------------------------------------------------------------------------
--- 3B. Any remaining source records did not positively overlap BC fire-zone
---     coverage and are retained for traceability but excluded from normal V1
---     application queries.
+-- 3B.
+-- Any remaining source records did not positively overlap BC fire-zone coverage and are retained for traceability but excluded from normal V1 application queries.
 -- --------------------------------------------------------------------------
 
 UPDATE app.historical_fires
@@ -434,9 +417,7 @@ ORDER BY
 --
 -- These records are deliberately retained rather than deleted.
 --
--- Keeping them preserves a direct relationship between the raw source count
--- and the cleaned application table while making the V1 exclusion explicit
--- through within_bc = FALSE.
+-- Keeping them preserves a direct relationship between the raw source count and the cleaned application table while making the V1 exclusion explicit through within_bc = FALSE.
 -- ============================================================================
 
 SELECT

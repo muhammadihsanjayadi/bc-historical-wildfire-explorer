@@ -3,8 +3,7 @@
 -- 002_load_populated_places.sql
 --
 -- Purpose:
---   Populate app.populated_places from the official BC Gazetteer imported
---   into raw.bc_gazetteer.
+--   Populate app.populated_places from the official BC Gazetteer imported into raw.bc_gazetteer.
 --
 -- Expected source:
 --   raw.bc_gazetteer
@@ -25,8 +24,8 @@
 --   001_create_app_schema.sql must already have been run.
 --
 -- Important design decision:
---   The source Gazetteer contains many different feature types. V1 does not
---   treat every named feature as a populated place.
+--   The source Gazetteer contains many different feature types.
+--   V1 does not treat every named feature as a populated place.
 --
 --   Instead, the application deliberately uses two simple place classes:
 --
@@ -41,18 +40,17 @@
 --     Community
 --       - Community
 --
---   "Community" should NOT be described in the application as necessarily
---   "unincorporated". During validation, Gazetteer Community records included
---   neighbourhood/local community names within incorporated municipalities
---   such as Mount Pleasant, Fairview and Shaughnessy in Vancouver.
+--   "Community" should NOT be described in the application as necessarily "unincorporated".
+--   During validation, Gazetteer Community records included neighbourhood and local community names within incorporated municipalities.
+--   Examples included Mount Pleasant, Fairview and Shaughnessy in Vancouver.
 --
 --   Therefore, V1 terminology is simply:
 --
 --       Nearest municipality
 --       Nearest community
 --
---   These features are representative Gazetteer POINTS. They are not
---   municipality/community boundary polygons.
+--   These features are representative Gazetteer POINTS.
+--   They are not municipality/community boundary polygons.
 -- ============================================================================
 
 
@@ -83,8 +81,7 @@ BEGIN;
 -- Source geometry is EPSG:4326.
 -- Application geometry is transformed to EPSG:3005 (BC Albers).
 --
--- EPSG:3005 is used because the application performs metric spatial
--- operations such as nearest-place distance calculations.
+-- EPSG:3005 is used because the application performs metric spatial operations such as nearest-place distance calculations.
 -- ============================================================================
 
 INSERT INTO app.populated_places (
@@ -100,8 +97,7 @@ SELECT
 
     officlname AS place_name,
 
-    -- Collapse the detailed Gazetteer feature types into the two
-    -- application-facing place classes used by V1.
+    -- Collapse the detailed Gazetteer feature types into the two application-facing place classes used by V1.
     CASE
         WHEN feattype IN (
             'City',
@@ -152,8 +148,8 @@ COMMIT;
 --   -------------   --------------   -----------   --------------   -----
 --   1057            160              897           {POINT}          {3005}
 --
--- This SELECT does not modify data. It is included so a clean database rebuild
--- can immediately confirm that the expected Gazetteer subset was loaded.
+-- This SELECT does not modify data.
+-- It is included so a clean database rebuild can immediately confirm that the expected Gazetteer subset was loaded.
 -- ============================================================================
 
 SELECT
@@ -182,8 +178,7 @@ FROM app.populated_places;
 -- 3. OPTIONAL SANITY CHECK FOR MAJOR MUNICIPALITIES
 -- ============================================================================
 --
--- During development, an older populated-places dataset was rejected because
--- it omitted several major BC municipalities.
+-- During development, an older populated-places dataset was rejected because it omitted several major BC municipalities.
 --
 -- The Gazetteer replacement was checked for major places including:
 --   Abbotsford
@@ -197,9 +192,8 @@ FROM app.populated_places;
 --   Vancouver
 --   Victoria
 --
--- Some names may occur more than once in the Gazetteer because the same name
--- can legitimately belong to different feature types. For example, a place
--- may have both a municipality record and another Gazetteer feature record.
+-- Some names may occur more than once in the Gazetteer because the same name can legitimately belong to different feature types.
+-- For example, a place may have both a municipality record and another Gazetteer feature record.
 --
 -- This query is informational only.
 -- ============================================================================

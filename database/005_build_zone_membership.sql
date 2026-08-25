@@ -3,8 +3,7 @@
 -- 005_build_zone_membership.sql
 --
 -- Purpose:
---   Precompute the many-to-many spatial relationship between historical
---   wildfire polygons and BC fire-zone polygons.
+--   Precompute the many-to-many spatial relationship between historical wildfire polygons and BC fire-zone polygons.
 --
 -- Expected application inputs:
 --
@@ -37,11 +36,9 @@
 --
 -- Important design decision:
 --
---   The application does NOT assign a wildfire exclusively to a single
---   fire zone.
+--   The application does NOT assign a wildfire exclusively to a single fire zone.
 --
---   If a wildfire genuinely overlaps multiple fire zones, every positive-area
---   overlap is preserved in this relationship table.
+--   If a wildfire genuinely overlaps multiple fire zones, every positive-area overlap is preserved in this relationship table.
 --
 --   One membership is additionally marked as the PRIMARY fire zone.
 --
@@ -54,8 +51,7 @@
 --       Display the primary fire zone.
 --
 --   Fire-zone filter:
---       Include every fire that genuinely overlaps the selected zone,
---       even when that zone is not the fire's primary zone.
+--       Include every fire that genuinely overlaps the selected zone, even when that zone is not the fire's primary zone.
 --
 -- Prerequisites:
 --
@@ -65,14 +61,11 @@
 --
 -- Important:
 --
---   The spatial intersection calculation is intentionally performed here,
---   during preprocessing, rather than during interactive web requests.
+--   The spatial intersection calculation is intentionally performed here, during preprocessing, rather than during interactive web requests.
 --
---   During development this operation took approximately 7.5 minutes on the
---   development machine.
+--   During development this operation took approximately 7.5 minutes on the development machine.
 --
---   Once precomputed, ordinary fire-zone filtering completed in tens of
---   milliseconds.
+--   Once precomputed, ordinary fire-zone filtering completed in tens of milliseconds.
 -- ============================================================================
 
 
@@ -91,17 +84,13 @@ BEGIN;
 --
 --   f.geom && z.geom
 --
--- This is the PostGIS bounding-box overlap operator and allows the GiST
--- geometry indexes to eliminate clearly unrelated geometries efficiently.
+-- This is the PostGIS bounding-box overlap operator and allows the GiST geometry indexes to eliminate clearly unrelated geometries efficiently.
 --
--- ST_Relate(..., 'T********') then verifies that the interiors of the two
--- polygon geometries intersect.
+-- ST_Relate(..., 'T********') then verifies that the interiors of the two polygon geometries intersect.
 --
--- For polygon-to-polygon relationships, this identifies genuine area overlap
--- rather than cases where geometries merely touch along an edge or point.
+-- For polygon-to-polygon relationships, this identifies genuine area overlap rather than cases where geometries merely touch along an edge or point.
 --
--- ST_Intersection() is then required because this table stores the actual
--- amount of overlap.
+-- ST_Intersection() is then required because this table stores the actual amount of overlap.
 --
 --
 -- overlap_ha
@@ -123,8 +112,7 @@ BEGIN;
 --
 -- The source size_ha field is deliberately NOT used as the denominator.
 --
--- Using ST_Area(f.geom) keeps numerator and denominator derived from the same
--- spatial geometry and therefore makes the percentage internally consistent.
+-- Using ST_Area(f.geom) keeps numerator and denominator derived from the same spatial geometry and therefore makes the percentage internally consistent.
 -- ============================================================================
 
 INSERT INTO app.fire_zone_membership (
@@ -141,8 +129,7 @@ SELECT
     -- Convert square metres to hectares.
     overlap.overlap_m2 / 10000.0 AS overlap_ha,
 
-    -- Calculate the percentage of the mapped wildfire polygon lying within
-    -- this fire zone.
+    -- Calculate the percentage of the mapped wildfire polygon lying within this fire zone.
     (
         overlap.overlap_m2
         / NULLIF(ST_Area(f.geom), 0)
@@ -194,8 +181,7 @@ COMMIT;
 --   zones_used                   32
 --   primary_memberships           0
 --
--- primary_memberships is expected to be zero at this stage because primary
--- zones have not yet been assigned.
+-- primary_memberships is expected to be zero at this stage because primary zones have not yet been assigned.
 -- ============================================================================
 
 SELECT
@@ -233,8 +219,7 @@ FROM app.fire_zone_membership;
 --
 --   23,296
 --
--- This verification confirms that multi-zone fires have been preserved rather
--- than arbitrarily collapsed into a single zone.
+-- This verification confirms that multi-zone fires have been preserved rather than arbitrarily collapsed into a single zone.
 -- ============================================================================
 
 WITH membership_counts AS (
@@ -272,12 +257,9 @@ ORDER BY zones_with_area_overlap;
 --
 -- fire_zone_id is included as a deterministic tie-breaker.
 --
--- An exact area tie is extremely unlikely, but the additional ordering ensures
--- that PostgreSQL will still choose exactly one primary zone if one occurs.
+-- An exact area tie is extremely unlikely, but the additional ordering ensures that PostgreSQL will still choose exactly one primary zone if one occurs.
 --
--- The unique partial index defined in 001_create_app_schema.sql additionally
--- prevents the database from ever storing more than one TRUE is_primary row
--- for the same fire.
+-- The unique partial index defined in 001_create_app_schema.sql additionally prevents the database from ever storing more than one TRUE is_primary row for the same fire.
 -- ============================================================================
 
 WITH ranked AS (
@@ -426,9 +408,7 @@ ORDER BY
 --
 -- This reproduces one of the tests performed during development.
 --
--- It demonstrates that filtering for a fire zone returns every wildfire that
--- genuinely overlaps that zone, including fires for which the selected zone
--- is NOT the primary zone.
+-- It demonstrates that filtering for a fire zone returns every wildfire that genuinely overlaps that zone, including fires for which the selected zone is NOT the primary zone.
 --
 -- Example:
 --
@@ -476,8 +456,7 @@ LIMIT 10;
 -- 8. OPTIONAL COMBINED-FILTER TEST
 -- ============================================================================
 --
--- This demonstrates that the precomputed membership structure can be combined
--- with the ordinary historical-fire filters planned for V1.
+-- This demonstrates that the precomputed membership structure can be combined with the ordinary historical-fire filters planned for V1.
 --
 -- Example filters:
 --

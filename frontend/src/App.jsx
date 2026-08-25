@@ -1,3 +1,11 @@
+// Main React interface for the BC Historical Wildfire Explorer.
+//
+// Data flow in this file:
+//   1. React state stores the active filters and display mode.
+//   2. fetch() requests matching spatial data from the Express API.
+//   3. React-Leaflet converts the returned GeoJSON into Leaflet layers.
+//   4. User interactions update state, which triggers new API requests or restyles existing map features.
+
 import {
   useCallback,
   useEffect,
@@ -39,6 +47,9 @@ const MODE_ANNUAL = 'annual';
 // INTERFACE STYLES
 // ============================================================================
 
+// Most interface styling is kept here as React inline-style objects.
+// This lets the component reuse the same visual rules without a separate class for each control.
+// Global page sizing is handled in index.css.
 const styles = {
   app: {
     display: 'flex',
@@ -212,6 +223,8 @@ const styles = {
 // GENERAL HELPERS
 // ============================================================================
 
+// Restrict a numeric value to a fixed interval.
+// Point-size normalization uses this so typed values cannot exceed the supported symbol-size range.
 function clamp(value, minimum, maximum) {
   return Math.max(
     minimum,
@@ -220,6 +233,8 @@ function clamp(value, minimum, maximum) {
 }
 
 
+// Convert a user-entered point-size value to a finite number, clamp it to the allowed range, and round it to one decimal place.
+// Invalid text returns null.
 function normalizePointSize(value) {
   const numericValue = Number(value);
 
@@ -240,6 +255,8 @@ function normalizePointSize(value) {
 }
 
 
+// Validate years before they are sent to the API.
+// The backend validates them again, but checking here avoids unnecessary requests while a user is typing.
 function isValidYear(value) {
   const text = String(value);
 
@@ -257,6 +274,7 @@ function isValidYear(value) {
 }
 
 
+// Format numeric summary values for display while gracefully handling missing or non-numeric values returned by the API.
 function formatNumber(
   value,
   maximumFractionDigits = 0
@@ -281,6 +299,8 @@ function formatNumber(
 // POPUP HELPERS
 // ============================================================================
 
+// Escape values before inserting them into the HTML string used by Leaflet popups.
+// This prevents attribute/data text from being interpreted as markup.
 function escapeHtml(value) {
   return String(value)
     .replaceAll('&', '&amp;')
@@ -291,6 +311,7 @@ function escapeHtml(value) {
 }
 
 
+// Standardize popup display values so null, undefined, and blank attributes appear as a readable fallback rather than as empty fields.
 function displayValue(value) {
   if (
     value === null ||
@@ -317,6 +338,8 @@ function formatFireSize(value) {
 }
 
 
+// Build the HTML shown when a wildfire feature is clicked.
+// The same popup structure is reused for both point and polygon representations.
 function buildWildfirePopup(properties) {
   return `
     <div
@@ -370,6 +393,8 @@ function buildWildfirePopup(properties) {
 }
 
 
+// React-Leaflet calls this once for each GeoJSON feature.
+// It attaches the wildfire information popup to the underlying Leaflet layer.
 function bindWildfirePopup(feature, layer) {
   layer.bindPopup(
     buildWildfirePopup(
@@ -386,6 +411,8 @@ function bindWildfirePopup(feature, layer) {
 // HISTORICAL OVERVIEW POINT SYMBOLS
 // ============================================================================
 
+// Use progressively larger point symbols as the map is zoomed in.
+// This keeps province-wide points visible without making them overwhelming at small scales.
 function getBasePointRadius(zoom) {
   if (zoom <= 3) {
     return 0.45;
@@ -436,6 +463,8 @@ function getBasePointRadius(zoom) {
 }
 
 
+// Combine zoom-dependent sizing with the user-controlled point-size multiplier.
+// The outline is hidden for extremely small symbols to avoid visual clutter.
 function getPointStyle(zoom, pointSize) {
   const radius =
     getBasePointRadius(zoom) *
@@ -456,6 +485,7 @@ function getPointStyle(zoom, pointSize) {
 }
 
 
+// Convert a GeoJSON point into a Leaflet circle marker using the current zoom and user-selected point-size multiplier.
 function createWildfirePoint(
   feature,
   latlng,
@@ -492,6 +522,8 @@ function createWildfirePoint(
 // MAP ZOOM WATCHER
 // ============================================================================
 
+// Small helper component that listens to Leaflet's zoomend event.
+// It renders nothing itself; its only job is to report the new zoom level back to App.
 function MapZoomWatcher({
   onZoomChange,
 }) {
@@ -512,6 +544,7 @@ function MapZoomWatcher({
 // APPLICATION
 // ============================================================================
 
+// App coordinates the complete interface: filters, API requests, derived summary values, and the Leaflet layers displayed on the map.
 function App() {
   // Display mode.
   const [
@@ -645,6 +678,9 @@ function App() {
 
 
   // Leaflet and request references.
+  //
+  // useRef is used for values that must persist across renders without causing a render themselves.
+  // The layer ref supports direct Leaflet restyling, while request/generation refs prevent older network responses from overwriting a newer filter selection.
   const wildfireLayerRef =
     useRef(null);
 
@@ -665,6 +701,8 @@ function App() {
   // FIRE-CENTRE AND FIRE-ZONE OPTIONS
   // ==========================================================================
 
+  // Derive the unique list of fire centres from the fire-zone reference table.
+  // useMemo avoids rebuilding the list on renders where fireZones has not changed.
   const fireCentres =
     useMemo(
       () => [
@@ -683,6 +721,7 @@ function App() {
     );
 
 
+  // A fire zone belongs to a fire centre, so only zones inside the selected centre are offered in the second geographic dropdown.
   const availableFireZones =
     useMemo(
       () => {
@@ -711,8 +750,8 @@ function App() {
     );
 
 
-  // The specific-year selector always remains visible in the legend. Its
-  // available values follow the year range selected in the Filters section.
+  // The specific-year selector always remains visible in the legend.
+  // Its available values follow the year range selected in the Filters section.
   const availableSpecificYears =
     useMemo(
       () => {
@@ -786,6 +825,8 @@ function App() {
   // LOAD FIRE-ZONE REFERENCE DATA
   // ==========================================================================
 
+  // Load the small fire-zone reference table once when the application starts.
+  // AbortController cancels the request if the component unmounts before it ends.
   useEffect(() => {
     const controller =
       new AbortController();
@@ -865,12 +906,9 @@ function App() {
   //
   // Every request receives a monotonically increasing generation number.
   //
-  // Even if an older network request somehow completes after it has been
-  // aborted, it is forbidden from updating state unless its generation still
-  // matches the most recent request.
+  // Even if an older network request somehow completes after it has been aborted, it is forbidden from updating state unless its generation still matches the most recent request.
   //
-  // The old geometry is cleared immediately so a previous selection is never
-  // displayed as though it belongs to the new dropdown selection.
+  // The old geometry is cleared immediately so a previous selection is never displayed as though it belongs to the new dropdown selection.
   // ==========================================================================
 
   useEffect(() => {
@@ -902,6 +940,7 @@ function App() {
 
 
     async function loadBoundaries() {
+      // Translate the current geographic selection into query parameters that the Express boundary endpoint understands.
       const parameters =
         new URLSearchParams();
 
@@ -1008,11 +1047,13 @@ function App() {
   // LOAD WILDFIRE DATA
   // ==========================================================================
 
+  // Central data-loading function for both map modes.
+  // It validates the active inputs, builds the appropriate API URL, cancels any previous fire request, and accepts only the newest response.
   const loadWildfireData =
     useCallback(
       async () => {
-        // Historical Overview may use blank years, but a partially typed
-        // year should not trigger an API request.
+        // Historical Overview may use blank years, but a partially typed year should not trigger an API request.
+        // Annual mode always requires one complete four-digit year.
         if (
           displayMode ===
           MODE_OVERVIEW
@@ -1066,6 +1107,7 @@ function App() {
           generation;
 
 
+        // Shared filters are encoded once here, then the mode-specific year settings below determine which API endpoint receives them.
         const parameters =
           new URLSearchParams();
 
@@ -1117,6 +1159,8 @@ function App() {
         }
 
 
+        // Historical Overview requests representative points for a year range;
+        // Annual mode requests complete mapped perimeters for one specific year.
         let requestUrl;
 
 
@@ -1196,6 +1240,7 @@ function App() {
           }
 
 
+          // Store the returned GeoJSON. wildfireVersion deliberately changes the React key so the GeoJSON layer is recreated for each completed request.
           setWildfireData(data);
 
 
@@ -1284,6 +1329,7 @@ function App() {
     );
 
 
+  // Re-run the fire-data request whenever loadWildfireData is recreated because one of its filter or mode dependencies changed.
   useEffect(() => {
     loadWildfireData();
 
@@ -1304,6 +1350,8 @@ function App() {
   // POINT SIZE
   // ==========================================================================
 
+  // Restyle existing Leaflet point layers directly when zoom or point size changes.
+  // This is cheaper than re-fetching the same wildfire records.
   const updatePointStyles =
     useCallback(
       (zoom, multiplier) => {
@@ -1349,6 +1397,7 @@ function App() {
     );
 
 
+  // Finalize the point-size input (for example on blur/commit), normalize the value, synchronize the text field, and immediately restyle map points.
   const applyPointSize =
     useCallback(
       (rawValue) => {
@@ -1395,6 +1444,8 @@ function App() {
     );
 
 
+  // While the user is typing, preserve the raw text in the input.
+  // Valid numeric values are applied immediately; blank/partial values are allowed temporarily.
   const handlePointSizeChange =
     useCallback(
       (event) => {
@@ -1449,6 +1500,9 @@ function App() {
   // MAP ZOOM
   // ==========================================================================
 
+  // Track the current Leaflet zoom.
+  // Only point mode needs symbol resizing;
+  // polygon geometry is unaffected by this value.
   const handleZoomChange =
     useCallback(
       (zoom) => {
@@ -1477,6 +1531,8 @@ function App() {
   // LEGEND SELECTION
   // ==========================================================================
 
+  // Switch between the historical point overview and annual perimeter view.
+  // Existing geometry is cleared first so old data is not shown under a new mode.
   const handleDisplayModeChange =
     useCallback(
       (nextMode) => {
@@ -1488,8 +1544,7 @@ function App() {
         }
 
 
-        // Prevent geometry and summary values from the previous representation
-        // appearing under the newly selected legend option while loading.
+        // Prevent geometry and summary values from the previous representation appearing under the newly selected legend option while loading.
         setWildfireData(null);
         setAnnualSummary(null);
 
@@ -1507,6 +1562,7 @@ function App() {
   // GEOGRAPHIC SELECTION
   // ==========================================================================
 
+  // Updating the parent fire centre also clears any previously selected zone, because that zone may not belong to the newly selected centre.
   const handleFireCentreChange =
     useCallback(
       (event) => {
@@ -1525,6 +1581,8 @@ function App() {
   // DISPLAY VALUES
   // ==========================================================================
 
+  // Convert API summary/feature values into the strings displayed in the sidebar.
+  // These calculations do not change the underlying spatial data.
   const displayedFireCount =
     wildfireData &&
     Number.isFinite(
@@ -1550,6 +1608,7 @@ function App() {
       : null;
 
 
+  // In Historical Overview mode, sum the size attribute of the returned point features to produce the displayed area-burned total for the active filters.
   const overviewAreaBurnedHa =
     useMemo(
       () => {
@@ -1610,8 +1669,7 @@ function App() {
         );
 
 
-  // The Leaflet key is derived from the response that actually arrived,
-  // rather than the dropdown value that initiated the request.
+  // The Leaflet key is derived from the response that actually arrived, rather than the dropdown value that initiated the request.
   const boundaryScopeKey =
     boundaries
       ? [
@@ -1675,7 +1733,7 @@ function App() {
         styles.app
       }
     >
-      {/* LEFT SIDEBAR */}
+      {/* LEFT SIDEBAR: summary, legend controls, and all user filters. */}
 
       <aside
         style={
@@ -1764,7 +1822,7 @@ function App() {
         </div>
 
 
-        {/* SELECTABLE LEGEND */}
+        {/* SELECTABLE LEGEND: also switches between point and perimeter modes. */}
 
         <div
           style={
@@ -2456,7 +2514,7 @@ function App() {
       </aside>
 
 
-      {/* MAP */}
+      {/* MAP: React-Leaflet renders the base map, wildfire data, and reference boundaries. */}
 
       <div
         style={
@@ -2492,7 +2550,7 @@ function App() {
           />
 
 
-          {/* HISTORICAL OVERVIEW POINTS */}
+          {/* HISTORICAL OVERVIEW POINTS: representative point for every matched fire record. */}
 
           {displayMode ===
             MODE_OVERVIEW &&
@@ -2525,7 +2583,7 @@ function App() {
           )}
 
 
-          {/* ANNUAL WILDFIRE PERIMETERS */}
+          {/* ANNUAL WILDFIRE PERIMETERS: full polygon geometry for the selected year. */}
 
           {displayMode ===
             MODE_ANNUAL &&

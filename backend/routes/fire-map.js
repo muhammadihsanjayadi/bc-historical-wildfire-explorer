@@ -37,8 +37,7 @@
 //
 // The original wildfire geometry stored in PostgreSQL is never modified.
 //
-// Geometry simplification below only affects the copy transmitted to the
-// browser for interactive map rendering.
+// Geometry simplification below only affects the copy transmitted to the browser for interactive map rendering.
 // ============================================================================
 
 
@@ -58,15 +57,13 @@ const router = express.Router();
 // ============================================================================
 
 
-// Default number of wildfire polygons returned when the client does not
-// specify its own limit.
+// Default number of wildfire polygons returned when the client does not specify its own limit.
 const DEFAULT_LIMIT = 1000;
 
 
 // Hard upper limit for one request.
 //
-// This prevents an accidental request for the entire polygon dataset from
-// producing an unnecessarily large browser payload.
+// This prevents an accidental request for the entire polygon dataset from producing an unnecessarily large browser payload.
 const MAX_LIMIT = 5000;
 
 
@@ -117,7 +114,8 @@ router.get('/', async (req, res) => {
     try {
 
         // ====================================================================
-        // 2A. READ QUERY PARAMETERS
+        // 2A.
+        // READ QUERY PARAMETERS
         // ====================================================================
 
         const {
@@ -137,7 +135,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2B. VALIDATE RESULT LIMIT
+        // 2B.
+        // VALIDATE RESULT LIMIT
         // ====================================================================
 
         const parsedLimit = Number(limit);
@@ -156,7 +155,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2C. VALIDATE YEAR FILTERS
+        // 2C.
+        // VALIDATE YEAR FILTERS
         // ====================================================================
 
         let parsedMinYear;
@@ -212,7 +212,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2D. VALIDATE FIRE CAUSE
+        // 2D.
+        // VALIDATE FIRE CAUSE
         // ====================================================================
 
         if (
@@ -230,7 +231,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2E. VALIDATE MINIMUM FIRE SIZE
+        // 2E.
+        // VALIDATE MINIMUM FIRE SIZE
         // ====================================================================
 
         let parsedMinSize;
@@ -254,7 +256,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2F. VALIDATE FIRE-ZONE TEXT
+        // 2F.
+        // VALIDATE FIRE-ZONE TEXT
         // ====================================================================
 
         let normalizedFireZone;
@@ -284,7 +287,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2G. VALIDATE OPTIONAL MAP BOUNDING BOX
+        // 2G.
+        // VALIDATE OPTIONAL MAP BOUNDING BOX
         // ====================================================================
         //
         // Either:
@@ -405,7 +409,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2H. BUILD PARAMETERIZED FILTERS
+        // 2H.
+        // BUILD PARAMETERIZED FILTERS
         // ====================================================================
         //
         // Query values are stored separately from the SQL text.
@@ -499,8 +504,7 @@ router.get('/', async (req, res) => {
         // Primary fire zone
         // --------------------------------------------------------------------
         //
-        // Fire-zone attributes do NOT live directly in
-        // app.historical_fires.
+        // Fire-zone attributes do NOT live directly in app.historical_fires.
         //
         // They are reached through:
         //
@@ -537,8 +541,7 @@ router.get('/', async (req, res) => {
         //
         //   EPSG:3005
         //
-        // We transform the bounding box to EPSG:3005 before testing spatial
-        // intersection.
+        // We transform the bounding box to EPSG:3005 before testing spatial intersection.
         //
         // Importantly, f.geom itself is not transformed in the WHERE clause.
         // This keeps the database-side geometry in its native analysis CRS.
@@ -586,11 +589,11 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2I. DEFINE PRIMARY FIRE-ZONE JOINS
+        // 2I.
+        // DEFINE PRIMARY FIRE-ZONE JOINS
         // ====================================================================
         //
-        // This exactly follows the relationship already tested successfully
-        // in backend/routes/fires.js.
+        // This exactly follows the relationship already tested successfully in backend/routes/fires.js.
         //
         // First:
         //
@@ -612,7 +615,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2J. COUNT MATCHING WILDFIRES
+        // 2J.
+        // COUNT MATCHING WILDFIRES
         // ====================================================================
         //
         // This count occurs before the map result LIMIT.
@@ -650,7 +654,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2K. ADD THE RESULT LIMIT
+        // 2K.
+        // ADD THE RESULT LIMIT
         // ====================================================================
 
         const limitPlaceholder =
@@ -658,7 +663,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2L. QUERY MAP FEATURES
+        // 2L.
+        // QUERY MAP FEATURES
         // ====================================================================
         //
         // Fire attributes are selected from app.historical_fires.
@@ -736,7 +742,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2M. CONVERT DATABASE ROWS INTO GEOJSON FEATURES
+        // 2M.
+        // CONVERT DATABASE ROWS INTO GEOJSON FEATURES
         // ====================================================================
 
         const features =
@@ -783,7 +790,8 @@ router.get('/', async (req, res) => {
 
 
         // ====================================================================
-        // 2N. RETURN THE GEOJSON FEATURE COLLECTION
+        // 2N.
+        // RETURN THE GEOJSON FEATURE COLLECTION
         // ====================================================================
 
         res.status(200).json({

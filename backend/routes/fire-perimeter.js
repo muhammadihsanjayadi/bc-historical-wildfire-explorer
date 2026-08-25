@@ -10,13 +10,11 @@
 //
 //   Return the original historical perimeter for one selected wildfire.
 //
-// The statewide map uses lightweight representative points for all matching
-// fires. When a user selects one of those points, its database ID can be sent
-// to this endpoint to retrieve the corresponding polygon.
+// The statewide map uses lightweight representative points for all matching fires.
+// When a user selects one of those points, its database ID can be sent to this endpoint to retrieve the corresponding polygon.
 //
-// Only one perimeter is requested at a time, so the full polygon geometry can
-// be returned without the statewide performance problems associated with
-// loading every wildfire perimeter simultaneously.
+// Only one perimeter is requested at a time, so the endpoint can return the full polygon geometry.
+// This avoids the statewide performance problems that would come from loading every wildfire perimeter simultaneously.
 // ============================================================================
 
 
@@ -93,11 +91,9 @@ router.get('/:id', async (req, res) => {
         // QUERY SELECTED FIRE
         // --------------------------------------------------------------------
         //
-        // The primary fire-zone joins reproduce the same fire-zone information
-        // already supplied by the point and polygon map endpoints.
+        // The primary fire-zone joins reproduce the same fire-zone information already supplied by the point and polygon map endpoints.
         //
-        // Unlike the statewide polygon endpoint, the geometry is not
-        // simplified here because only one selected perimeter is returned.
+        // Unlike the statewide polygon endpoint, the geometry is not simplified here because only one selected perimeter is returned.
 
         const result =
             await pool.query(
